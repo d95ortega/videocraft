@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.CineAiDirectorEngine
+import com.example.ai.FirebaseAiStudioEngine
 import com.example.data.AudioCatalog
 import com.example.data.StudioAudioSynthesizer
 import com.example.database.ProjectJsonParser
@@ -23,6 +24,13 @@ enum class StudioScreenTab {
     STUDIO,
     TEMPLATES,
     PROJECTS
+}
+
+sealed interface AiGenerationUiState {
+    data object Idle : AiGenerationUiState
+    data class Loading(val title: String, val stage: String, val progress: Float) : AiGenerationUiState
+    data class Success(val message: String) : AiGenerationUiState
+    data class Error(val message: String) : AiGenerationUiState
 }
 
 class VideoStudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -63,6 +71,15 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _currentTab = MutableStateFlow(StudioScreenTab.GENERATOR_IA)
     val currentTab: StateFlow<StudioScreenTab> = _currentTab.asStateFlow()
+
+    private val _aiUiState = MutableStateFlow<AiGenerationUiState>(AiGenerationUiState.Idle)
+    val aiUiState: StateFlow<AiGenerationUiState> = _aiUiState.asStateFlow()
+
+    private val _sceneImageLoadingIds = MutableStateFlow<Set<String>>(emptySet())
+    val sceneImageLoadingIds: StateFlow<Set<String>> = _sceneImageLoadingIds.asStateFlow()
+
+    private val _sceneImageErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val sceneImageErrors: StateFlow<Map<String, String>> = _sceneImageErrors.asStateFlow()
 
     private var playbackJob: Job? = null
     private var audioJob: Job? = null
@@ -105,6 +122,233 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
         _selectedClipIndex.value = 0
         _currentTab.value = StudioScreenTab.STUDIO
         persistCurrentProject()
+    }
+
+    fun updateMovieScenes(updatedMovie: AiMovieProject) {
+        _currentMovie.value = updatedMovie
+        val converted = CineAiDirectorEngine.convertMovieToVideoProject(updatedMovie)
+        _currentProject.value = converted
+        _savedMovies.value = listOf(updatedMovie) + _savedMovies.value.filterNot { it.id == updatedMovie.id }
+        persistCurrentProject()
+    }
+
+    fun clearAiState() {
+        _aiUiState.value = AiGenerationUiState.Idle
+    }
+
+    fun generateSingleShotWithAiImage(
+        prompt: String,
+        genre: CinemaGenre,
+        style: VisualStyleEnum,
+        shotType: ShotTypeEnum,
+        lighting: LightingStyleEnum,
+        durationSec: Float,
+        aspectRatio: AspectRatioType
+    ) {
+        viewModelScope.launch {
+            _aiUiState.value = AiGenerationUiState.Loading(
+                title = "Generando Fotograma IA",
+                stage = "Sintetizando imagen cinematográfica con Gemini Nano Banana 2.1 (15–45s)...",
+                progress = 0.45f
+            )
+            val appContext = getApplication<Application>().applicationContext
+            val result = FirebaseAiStudioEngine.generateSceneImage(
+                context = appContext,
+                prompt = prompt,
+                visualStyle = style,
+                shotType = shotType.label,
+                lighting = lighting.label,
+                aspectRatio = aspectRatio
+            )
+            if (result.isSuccess) {
+                val imageUri = result.getOrThrow()
+                val clipName = "Toma IA: ${shotType.label.split(" ").first()} • ${prompt.take(16)}"
+                val newClip = VideoClip(
+                    name = clipName,
+                    uri = imageUri,
+                    durationSec = durationSec,
+                    endTrimSec = durationSec,
+                    stockScene = when (genre) {
+                        CinemaGenre.SCI_FI -> StockSceneType.NEON_PULSE
+                        CinemaGenre.FANTASY_MYTH -> StockSceneType.AURORA_BOREALIS
+                        CinemaGenre.ACTION_THRILLER -> StockSceneType.CYBER_MATRIX
+                        else -> StockSceneType.DARK_CINEMA
+                    },
+                    filter = when (style) {
+                        VisualStyleEnum.CYBERPUNK_NEON -> VideoFilter.CYBER_NEON
+                        VisualStyleEnum.FILM_NOIR -> VideoFilter.FILM_NOIR
+                        else -> VideoFilter.CINEMATIC
+                    },
+                    transitionIn = TransitionType.ZOOM_IN
+                )
+                val prevDuration = _currentProject.value.totalDurationSec
+                addClip(newClip)
+                addTextOverlay(
+                    TextOverlay(
+                        text = prompt.take(55),
+                        startTimeSec = prevDuration,
+                        endTimeSec = prevDuration + durationSec - 0.4f,
+                        textColorHex = 0xFFFFD700L,
+                        fontSizeSp = 18,
+                        animation = TextAnimation.TYPEWRITER,
+                        positionYPercent = 0.84f
+                    )
+                )
+                seekTo(prevDuration)
+                play()
+                _aiUiState.value = AiGenerationUiState.Success("🖼️ ¡Nueva imagen cinematográfica creada y reproduciéndose!")
+            } else {
+                val err = result.exceptionOrNull()?.localizedMessage ?: "No se pudo generar la imagen con IA."
+                _aiUiState.value = AiGenerationUiState.Error(err)
+            }
+        }
+    }
+
+    fun generateFullMovieWithAiImages(
+        prompt: String,
+        genre: CinemaGenre,
+        style: VisualStyleEnum = VisualStyleEnum.ANAMORPHIC_35MM,
+        lighting: LightingStyleEnum = LightingStyleEnum.NEON_CYBER,
+        productionType: MovieProductionType = MovieProductionType.CINEMATIC_TRAILER,
+        aspectRatio: AspectRatioType = AspectRatioType.RATIO_16_9,
+        onCompleteSwitchToTheater: Boolean = false
+    ) {
+        viewModelScope.launch {
+            _aiUiState.value = AiGenerationUiState.Loading(
+                title = "Dirigiendo Película con IA",
+                stage = "Paso 1/2: Escribiendo guion, personajes y escenas con Gemini 3.8 Flash...",
+                progress = 0.15f
+            )
+            val movieResult = FirebaseAiStudioEngine.generateAiMovie(
+                prompt = prompt,
+                genre = genre,
+                productionType = productionType,
+                aspectRatio = aspectRatio
+            )
+            if (movieResult.isFailure) {
+                val err = movieResult.exceptionOrNull()?.localizedMessage ?: "Error al generar la estructura de la película."
+                _aiUiState.value = AiGenerationUiState.Error(err)
+                return@launch
+            }
+
+            val baseMovie = movieResult.getOrThrow()
+            val appContext = getApplication<Application>().applicationContext
+            val updatedScenes = baseMovie.scenes.toMutableList()
+            val totalScenes = updatedScenes.size
+
+            for (idx in updatedScenes.indices) {
+                val scene = updatedScenes[idx]
+                val stepFrac = 0.25f + (0.70f * ((idx + 1).toFloat() / totalScenes.coerceAtLeast(1)))
+                _aiUiState.value = AiGenerationUiState.Loading(
+                    title = "Ilustrando Escena ${idx + 1} de $totalScenes",
+                    stage = "Paso 2/2: Generando imagen real con Gemini Nano Banana 2.1 (${scene.actName})...",
+                    progress = stepFrac
+                )
+                val imgRes = FirebaseAiStudioEngine.generateSceneImage(
+                    context = appContext,
+                    prompt = scene.visualPrompt,
+                    visualStyle = style,
+                    shotType = scene.shotType,
+                    lighting = lighting.label,
+                    aspectRatio = aspectRatio
+                )
+                if (imgRes.isSuccess) {
+                    updatedScenes[idx] = scene.copy(imageUri = imgRes.getOrThrow())
+                } else {
+                    val err = imgRes.exceptionOrNull()?.localizedMessage ?: "Error al generar la imagen de la escena ${idx + 1}."
+                    // Keep any already generated movie data if past scene 0, or fail visibly immediately
+                    if (idx > 0) {
+                        val partialMovie = baseMovie.copy(scenes = updatedScenes)
+                        _currentMovie.value = partialMovie
+                        _currentProject.value = CineAiDirectorEngine.convertMovieToVideoProject(partialMovie)
+                        _savedMovies.value = listOf(partialMovie) + _savedMovies.value.filterNot { it.id == partialMovie.id }
+                        persistCurrentProject()
+                    }
+                    _aiUiState.value = AiGenerationUiState.Error("Escena ${idx + 1}: $err")
+                    return@launch
+                }
+            }
+
+            val finalMovie = baseMovie.copy(scenes = updatedScenes)
+            onMovieGenerated(finalMovie)
+            if (!onCompleteSwitchToTheater) {
+                _currentTab.value = StudioScreenTab.STUDIO
+            }
+            play()
+            _aiUiState.value = AiGenerationUiState.Success("🎬 ¡Película '${finalMovie.title}' generada con ${updatedScenes.size} imágenes reales!")
+        }
+    }
+
+    fun generateMissingSceneImagesForCurrentMovie(
+        style: VisualStyleEnum = VisualStyleEnum.ANAMORPHIC_35MM
+    ) {
+        val movie = _currentMovie.value ?: return
+        viewModelScope.launch {
+            val appContext = getApplication<Application>().applicationContext
+            val updated = movie.scenes.toMutableList()
+            val pendingIndices = updated.indices.filter { updated[it].imageUri.isNullOrBlank() }
+            if (pendingIndices.isEmpty()) {
+                _aiUiState.value = AiGenerationUiState.Success("Todas las escenas ya tienen imagen generada.")
+                return@launch
+            }
+
+            for ((pos, idx) in pendingIndices.withIndex()) {
+                val scene = updated[idx]
+                _aiUiState.value = AiGenerationUiState.Loading(
+                    title = "Generando Imágenes del Storyboard",
+                    stage = "Renderizando escena ${pos + 1} de ${pendingIndices.size}: ${scene.actName}...",
+                    progress = (pos + 1).toFloat() / pendingIndices.size.coerceAtLeast(1)
+                )
+                val res = FirebaseAiStudioEngine.generateSceneImage(
+                    context = appContext,
+                    prompt = scene.visualPrompt,
+                    visualStyle = style,
+                    shotType = scene.shotType,
+                    aspectRatio = movie.aspectRatio
+                )
+                if (res.isSuccess) {
+                    updated[idx] = scene.copy(imageUri = res.getOrThrow())
+                    updateMovieScenes(movie.copy(scenes = updated.toList()))
+                } else {
+                    val err = res.exceptionOrNull()?.localizedMessage ?: "No se pudo generar la imagen."
+                    _aiUiState.value = AiGenerationUiState.Error("Escena ${scene.sceneNumber}: $err")
+                    return@launch
+                }
+            }
+            _aiUiState.value = AiGenerationUiState.Success("🖼️ ¡Todas las imágenes de las escenas fueron generadas!")
+        }
+    }
+
+    fun regenerateImageForStoryboardScene(
+        sceneId: String,
+        visualStyle: VisualStyleEnum = VisualStyleEnum.ANAMORPHIC_35MM
+    ) {
+        val movie = _currentMovie.value ?: return
+        val scene = movie.scenes.firstOrNull { it.id == sceneId } ?: return
+        viewModelScope.launch {
+            _sceneImageLoadingIds.value = _sceneImageLoadingIds.value + sceneId
+            _sceneImageErrors.value = _sceneImageErrors.value - sceneId
+            val appContext = getApplication<Application>().applicationContext
+            val res = FirebaseAiStudioEngine.generateSceneImage(
+                context = appContext,
+                prompt = scene.visualPrompt,
+                visualStyle = visualStyle,
+                shotType = scene.shotType,
+                aspectRatio = movie.aspectRatio
+            )
+            _sceneImageLoadingIds.value = _sceneImageLoadingIds.value - sceneId
+            if (res.isSuccess) {
+                val uri = res.getOrThrow()
+                val latestMovie = _currentMovie.value ?: movie
+                val updatedScenes = latestMovie.scenes.map {
+                    if (it.id == sceneId) it.copy(imageUri = uri) else it
+                }
+                updateMovieScenes(latestMovie.copy(scenes = updatedScenes))
+            } else {
+                val err = res.exceptionOrNull()?.localizedMessage ?: "Error al generar imagen."
+                _sceneImageErrors.value = _sceneImageErrors.value + (sceneId to err)
+            }
+        }
     }
 
     fun togglePlay() {

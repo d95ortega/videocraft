@@ -414,6 +414,7 @@ object CineAiDirectorEngine {
             clips.add(
                 VideoClip(
                     name = "${scene.sceneNumber}. ${scene.actName}",
+                    uri = scene.imageUri,
                     durationSec = scene.durationSec,
                     endTrimSec = scene.durationSec,
                     stockScene = stockScene,

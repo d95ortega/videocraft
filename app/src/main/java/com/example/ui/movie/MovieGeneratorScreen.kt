@@ -20,19 +20,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ai.FirebaseAiStudioEngine
 import com.example.model.*
 import com.example.ui.theme.*
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun MovieGeneratorScreen(
     onMovieGenerated: (AiMovieProject) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var promptInput by remember {
         mutableStateOf("Una película de ciencia ficción cyberpunk donde una detective androide descubre un misterio en Neo-Tokyo bajo lluvia de neón")
     }
@@ -42,6 +46,7 @@ fun MovieGeneratorScreen(
     var isGenerating by remember { mutableStateOf(false) }
     var generationProgress by remember { mutableFloatStateOf(0f) }
     var currentStageText by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val inspirationIdeas = listOf(
         "🚀 Odisea Espacial" to "Una tripulación solitaria que descubre una señal alienígena en los anillos de Saturno",
@@ -51,37 +56,6 @@ fun MovieGeneratorScreen(
         "🏎️ Alta Velocidad" to "Una persecución automovilística a toda velocidad esquivando el tráfico nocturno",
         "🌿 Planeta Salvaje" to "Un documental sobre las criaturas bioluminiscentes de las profundidades marinas"
     )
-
-    // Animated Generation Process
-    LaunchedEffect(isGenerating) {
-        if (isGenerating) {
-            val stages = listOf(
-                "Escribiendo guión, personajes y diálogos..." to 0.25f,
-                "Diseñando planos cinematográficos y escenografía..." to 0.55f,
-                "Configurando movimientos de cámara y atmósfera..." to 0.80f,
-                "Componiendo banda sonora orquestal y efectos SFX..." to 1.0f
-            )
-
-            for ((stageText, targetProgress) in stages) {
-                currentStageText = stageText
-                while (generationProgress < targetProgress) {
-                    delay(80)
-                    generationProgress += 0.04f
-                }
-            }
-
-            delay(200)
-            val movie = com.example.ai.CineAiDirectorEngine.generateMovieFromPrompt(
-                prompt = promptInput,
-                selectedGenre = selectedGenre,
-                productionType = selectedProductionType,
-                aspectRatio = selectedRatio
-            )
-            isGenerating = false
-            generationProgress = 0f
-            onMovieGenerated(movie)
-        }
-    }
 
     Column(
         modifier = modifier
@@ -365,6 +339,23 @@ fun MovieGeneratorScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        if (!errorMessage.isNullOrBlank()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = CoralPink.copy(alpha = 0.14f)),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, CoralPink)
+            ) {
+                Text(
+                    text = errorMessage!!,
+                    color = CoralPink,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         // Progress Loading Box or Generate Button
         if (isGenerating) {
             Card(
@@ -406,8 +397,50 @@ fun MovieGeneratorScreen(
             Button(
                 onClick = {
                     if (promptInput.isNotBlank()) {
+                        errorMessage = null
                         isGenerating = true
-                        generationProgress = 0.05f
+                        generationProgress = 0.15f
+                        currentStageText = "Escribiendo guion y escenas con Gemini 3.8 Flash..."
+                        coroutineScope.launch {
+                            val movieRes = FirebaseAiStudioEngine.generateAiMovie(
+                                prompt = promptInput,
+                                genre = selectedGenre,
+                                productionType = selectedProductionType,
+                                aspectRatio = selectedRatio
+                            )
+                            if (movieRes.isFailure) {
+                                isGenerating = false
+                                generationProgress = 0f
+                                errorMessage = movieRes.exceptionOrNull()?.localizedMessage
+                                    ?: "No se pudo generar la película con Gemini."
+                                return@launch
+                            }
+                            val baseMovie = movieRes.getOrThrow()
+                            val updatedScenes = baseMovie.scenes.toMutableList()
+                            for (i in updatedScenes.indices) {
+                                val sc = updatedScenes[i]
+                                generationProgress = 0.25f + 0.75f * ((i + 1).toFloat() / updatedScenes.size.coerceAtLeast(1))
+                                currentStageText = "Generando imagen ${i + 1}/${updatedScenes.size} con Nano Banana 2.1..."
+                                val imgRes = FirebaseAiStudioEngine.generateSceneImage(
+                                    context = context,
+                                    prompt = sc.visualPrompt,
+                                    shotType = sc.shotType,
+                                    aspectRatio = selectedRatio
+                                )
+                                if (imgRes.isSuccess) {
+                                    updatedScenes[i] = sc.copy(imageUri = imgRes.getOrThrow())
+                                } else {
+                                    isGenerating = false
+                                    generationProgress = 0f
+                                    errorMessage = imgRes.exceptionOrNull()?.localizedMessage
+                                        ?: "Error al generar la imagen de la escena ${i + 1}."
+                                    return@launch
+                                }
+                            }
+                            isGenerating = false
+                            generationProgress = 0f
+                            onMovieGenerated(baseMovie.copy(scenes = updatedScenes))
+                        }
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = CoralPink),

@@ -51,6 +51,9 @@ fun MainScreen(
     val project by viewModel.currentProject.collectAsState()
     val currentMovie by viewModel.currentMovie.collectAsState()
     val savedProjects by viewModel.savedProjects.collectAsState()
+    val aiUiState by viewModel.aiUiState.collectAsState()
+    val sceneImageLoadingIds by viewModel.sceneImageLoadingIds.collectAsState()
+    val sceneImageErrors by viewModel.sceneImageErrors.collectAsState()
 
     var showExportDialog by remember { mutableStateOf(false) }
 
@@ -345,6 +348,14 @@ fun MainScreen(
                                 if (currentMovie != null) {
                                     AutomaticStoryboardScreen(
                                         currentMovie = currentMovie!!,
+                                        sceneLoadingIds = sceneImageLoadingIds,
+                                        sceneErrors = sceneImageErrors,
+                                        onGenerateSceneImage = { sceneId ->
+                                            viewModel.regenerateImageForStoryboardScene(sceneId)
+                                        },
+                                        onGenerateAllMissingImages = {
+                                            viewModel.generateMissingSceneImagesForCurrentMovie()
+                                        },
                                         onOpenInStudio = { updatedMovie ->
                                             viewModel.openMovieInEditor(updatedMovie)
                                             activeSection = FilmStudioSection.STUDIO
@@ -358,6 +369,11 @@ fun MainScreen(
                                 if (currentMovie != null) {
                                     CinemaTheaterScreen(
                                         movie = currentMovie!!,
+                                        aiUiState = aiUiState,
+                                        onGenerateMissingImages = {
+                                            viewModel.generateMissingSceneImagesForCurrentMovie()
+                                        },
+                                        onClearAiState = { viewModel.clearAiState() },
                                         onOpenInEditor = { movie ->
                                             viewModel.openMovieInEditor(movie)
                                             activeSection = FilmStudioSection.TIMELINE_EDITOR

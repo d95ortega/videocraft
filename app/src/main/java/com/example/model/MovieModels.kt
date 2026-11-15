@@ -52,7 +52,8 @@ data class MovieScene(
     val primaryColorHex: Long = 0xFF141E30L,
     val secondaryColorHex: Long = 0xFF243B55L,
     val filter: VideoFilter = VideoFilter.CINEMATIC,
-    val sfxCue: String? = null
+    val sfxCue: String? = null,
+    val imageUri: String? = null
 )
 
 data class AiMovieProject(

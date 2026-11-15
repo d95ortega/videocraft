@@ -62,11 +62,20 @@ fun VideoCanvasPlayer(
                 if (loadedBitmaps.containsKey(uriStr)) continue
                 try {
                     val uri = Uri.parse(uriStr)
-                    val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
-                    val bmp: Bitmap? = BitmapFactory.decodeStream(inputStream)
-                    inputStream?.close()
+                    val bmp: Bitmap? = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                        BitmapFactory.decodeFile(uri.path)
+                    } else if (uriStr.startsWith("/")) {
+                        BitmapFactory.decodeFile(uriStr)
+                    } else {
+                        val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
+                        val decoded = BitmapFactory.decodeStream(inputStream)
+                        inputStream?.close()
+                        decoded
+                    }
                     bmp?.let {
-                        val scaled = Bitmap.createScaledBitmap(it, 720, (720 * (it.height.toFloat() / it.width)).toInt().coerceIn(400, 1280), true)
+                        val targetW = 960
+                        val targetH = (targetW * (it.height.toFloat() / it.width.coerceAtLeast(1))).toInt().coerceIn(360, 1440)
+                        val scaled = Bitmap.createScaledBitmap(it, targetW, targetH, true)
                         loadedBitmaps[uriStr] = scaled.asImageBitmap()
                     }
                 } catch (_: Exception) {}
@@ -157,7 +166,10 @@ fun VideoCanvasPlayer(
                         val userBmp = activeClip.uri?.let { loadedBitmaps[it] }
 
                         if (userBmp != null) {
-                            drawUserBitmap(userBmp, canvasWidth, canvasHeight, activeClip.filter, offsetX, scale, canvasAlpha)
+                            // Apply gentle Ken Burns cinematic motion over generated or imported frames
+                            val clipProgress = (clipLocalTime / activeClip.effectiveDuration.coerceAtLeast(0.5f)).coerceIn(0f, 1f)
+                            val kenBurnsScale = scale * (1.0f + 0.12f * clipProgress)
+                            drawUserBitmap(userBmp, canvasWidth, canvasHeight, activeClip.filter, offsetX, kenBurnsScale, canvasAlpha)
                         } else {
                             drawStockMotionScene(
                                 activeClip.stockScene,

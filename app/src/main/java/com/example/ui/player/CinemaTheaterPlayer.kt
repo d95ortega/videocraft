@@ -1,5 +1,8 @@
 package com.example.ui.player
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -21,15 +24,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.InputStream
 import kotlin.math.*
 
 @Composable
@@ -42,7 +52,39 @@ fun CinemaTheaterPlayer(
     onOpenInEditor: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val totalDuration = movie.totalDurationSec
+
+    // Cache loaded AI scene images
+    val loadedSceneBitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
+
+    LaunchedEffect(movie.scenes) {
+        withContext(Dispatchers.IO) {
+            for (scene in movie.scenes) {
+                val uriStr = scene.imageUri ?: continue
+                if (loadedSceneBitmaps.containsKey(uriStr)) continue
+                try {
+                    val uri = Uri.parse(uriStr)
+                    val bmp: Bitmap? = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                        BitmapFactory.decodeFile(uri.path)
+                    } else if (uriStr.startsWith("/")) {
+                        BitmapFactory.decodeFile(uriStr)
+                    } else {
+                        val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
+                        val decoded = BitmapFactory.decodeStream(inputStream)
+                        inputStream?.close()
+                        decoded
+                    }
+                    bmp?.let {
+                        val targetW = 1024
+                        val targetH = (targetW * (it.height.toFloat() / it.width.coerceAtLeast(1))).toInt().coerceIn(360, 1440)
+                        val scaled = Bitmap.createScaledBitmap(it, targetW, targetH, true)
+                        loadedSceneBitmaps[uriStr] = scaled.asImageBitmap()
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
 
     // Identify active scene
     val sceneInfo = remember(movie.scenes, currentTimeSec) {
@@ -81,7 +123,10 @@ fun CinemaTheaterPlayer(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Theaters,
                         contentDescription = null,
@@ -121,41 +166,55 @@ fun CinemaTheaterPlayer(
                     .clickable { onTogglePlay() },
                 contentAlignment = Alignment.Center
             ) {
+                val sceneBitmap = currentScene?.imageUri?.let { loadedSceneBitmaps[it] }
+
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
                     val h = size.height
 
                     if (currentScene != null) {
-                        // Calculate Camera Motion Transform (Ken Burns motion)
-                        val progress = (sceneLocalTime / currentScene.durationSec).coerceIn(0f, 1f)
+                        val progress = (sceneLocalTime / currentScene.durationSec.coerceAtLeast(0.5f)).coerceIn(0f, 1f)
                         var scale = 1.0f
                         var panX = 0f
 
                         when (currentScene.cameraMotion) {
                             CameraMotion.SLOW_ZOOM_IN -> scale = 1.0f + (0.18f * progress)
                             CameraMotion.SLOW_ZOOM_OUT -> scale = 1.18f - (0.18f * progress)
-                            CameraMotion.SLOW_PAN_RIGHT -> panX = w * 0.12f * (progress - 0.5f)
-                            CameraMotion.SLOW_PAN_LEFT -> panX = -w * 0.12f * (progress - 0.5f)
-                            CameraMotion.DOLLY_PUSH -> scale = 1.05f + (0.22f * progress)
+                            CameraMotion.SLOW_PAN_RIGHT -> {
+                                scale = 1.12f
+                                panX = w * 0.08f * (progress - 0.5f)
+                            }
+                            CameraMotion.SLOW_PAN_LEFT -> {
+                                scale = 1.12f
+                                panX = -w * 0.08f * (progress - 0.5f)
+                            }
+                            CameraMotion.DOLLY_PUSH -> scale = 1.04f + (0.22f * progress)
                             CameraMotion.AERIAL_SWEEP -> {
-                                scale = 1.1f
-                                panX = sin(progress * Math.PI.toFloat()) * (w * 0.08f)
+                                scale = 1.12f
+                                panX = sin(progress * Math.PI.toFloat()) * (w * 0.06f)
                             }
                             CameraMotion.STATIC_STILL -> {}
                         }
 
-                        // Draw Background Cinematic Scenery
-                        drawCinematicScene(
-                            scene = currentScene,
-                            w = w,
-                            h = h,
-                            scale = scale,
-                            panX = panX,
-                            progress = progress,
-                            particlePhase = particlePhase
-                        )
+                        if (sceneBitmap != null) {
+                            // Draw real AI-generated scene frame with Ken Burns camera motion
+                            drawSceneBitmap(
+                                bitmap = sceneBitmap,
+                                w = w,
+                                h = h,
+                                scale = scale,
+                                panX = panX
+                            )
+                        } else {
+                            // Subtle dark cinema slate when scene has not generated an AI image yet
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    listOf(Color(0xFF141320), Color(0xFF08070E))
+                                )
+                            )
+                        }
 
-                        // Draw Atmosphere Effects (Rain, Embers, Stars, Smoke)
+                        // Atmosphere VFX overlay
                         drawAtmosphereVfx(
                             atmo = currentScene.atmosphere,
                             w = w,
@@ -163,10 +222,45 @@ fun CinemaTheaterPlayer(
                             phase = particlePhase
                         )
 
+                        // Vignette
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)),
+                                center = Offset(w / 2f, h / 2f),
+                                radius = max(w, h) * 0.78f
+                            )
+                        )
+
                         // 2.39:1 Cinema Anamorphic Letterbox Bars
-                        val letterboxHeight = h * 0.08f
+                        val letterboxHeight = h * 0.07f
                         drawRect(color = Color.Black, size = Size(w, letterboxHeight), topLeft = Offset(0f, 0f))
                         drawRect(color = Color.Black, size = Size(w, letterboxHeight), topLeft = Offset(0f, h - letterboxHeight))
+                    }
+                }
+
+                // Indicator badge if this scene doesn't have an AI image yet
+                if (currentScene != null && sceneBitmap == null) {
+                    Surface(
+                        color = StudioSurfaceElevated.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, StudioCardBorder),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 24.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(Icons.Default.Image, contentDescription = null, tint = BrightAmber, modifier = Modifier.size(22.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (currentScene.imageUri != null) "Cargando fotograma..." else "Escena sin imagen generada aún",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
@@ -174,7 +268,7 @@ fun CinemaTheaterPlayer(
                 if (!isPlaying) {
                     Box(
                         modifier = Modifier
-                            .size(60.dp)
+                            .size(56.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.65f))
                             .border(1.dp, CoralPink.copy(alpha = 0.5f), CircleShape),
@@ -184,7 +278,7 @@ fun CinemaTheaterPlayer(
                             imageVector = Icons.Default.PlayArrow,
                             contentDescription = "Reproducir",
                             tint = Color.White,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                     }
                 }
@@ -306,61 +400,28 @@ fun CinemaTheaterPlayer(
     }
 }
 
-private fun DrawScope.drawCinematicScene(
-    scene: MovieScene,
+private fun DrawScope.drawSceneBitmap(
+    bitmap: ImageBitmap,
     w: Float,
     h: Float,
     scale: Float,
-    panX: Float,
-    progress: Float,
-    particlePhase: Float
+    panX: Float
 ) {
-    val col1 = Color(scene.primaryColorHex)
-    val col2 = Color(scene.secondaryColorHex)
-
-    // Animated dynamic gradient with motion
-    val brush = Brush.linearGradient(
-        colors = listOf(col1, col2, col1),
-        start = Offset(panX, 0f),
-        end = Offset(w + panX, h)
-    )
+    val srcW = bitmap.width.toFloat()
+    val srcH = bitmap.height.toFloat()
+    val scaleFactor = max(w / srcW, h / srcH) * scale
+    val scaledW = srcW * scaleFactor
+    val scaledH = srcH * scaleFactor
+    val left = (w - scaledW) / 2f + panX
+    val top = (h - scaledH) / 2f
 
     clipRect(0f, 0f, w, h) {
-        drawRect(brush = brush)
-
-        // Celestial body / Sun / Portal
-        val sphereRadius = (min(w, h) * 0.28f) * scale
-        val sphereCenter = Offset(w * 0.5f + panX, h * 0.45f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = 0.75f), Color(scene.primaryColorHex).copy(alpha = 0.2f), Color.Transparent),
-                center = sphereCenter,
-                radius = sphereRadius
-            ),
-            radius = sphereRadius,
-            center = sphereCenter
-        )
-
-        // Geometric silhouettes / horizon skyline
-        val horizonY = h * 0.65f
-        for (i in 0 until 12) {
-            val blockW = w * 0.1f
-            val blockX = (i * blockW * 0.9f) + panX * 0.3f
-            val blockH = (sin((i * 1.5).toDouble()) * 40f + 70f).toFloat()
-            drawRect(
-                color = Color.Black.copy(alpha = 0.55f),
-                topLeft = Offset(blockX, horizonY - blockH),
-                size = Size(blockW, blockH + (h - horizonY))
-            )
-        }
-
-        // Vignette
-        drawRect(
-            brush = Brush.radialGradient(
-                listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)),
-                center = Offset(w / 2f, h / 2f),
-                radius = max(w, h) * 0.75f
-            )
+        drawImage(
+            image = bitmap,
+            srcOffset = IntOffset(0, 0),
+            srcSize = IntSize(bitmap.width, bitmap.height),
+            dstOffset = IntOffset(left.toInt(), top.toInt()),
+            dstSize = IntSize(scaledW.toInt(), scaledH.toInt())
         )
     }
 }
@@ -373,11 +434,11 @@ private fun DrawScope.drawAtmosphereVfx(
 ) {
     when (atmo) {
         AtmosphereEffect.CYBER_RAIN -> {
-            for (i in 0..40) {
-                val startX = (w * ((i * 0.025f + phase * 0.2f) % 1f))
+            for (i in 0..35) {
+                val startX = (w * ((i * 0.028f + phase * 0.2f) % 1f))
                 val startY = (h * ((i * 0.035f + phase * 1.5f) % 1f))
                 drawLine(
-                    color = Color(0xFF00E5FF).copy(alpha = 0.4f),
+                    color = Color(0xFF00E5FF).copy(alpha = 0.35f),
                     start = Offset(startX, startY),
                     end = Offset(startX - 6f, startY + 22f),
                     strokeWidth = 1.5f
@@ -385,24 +446,24 @@ private fun DrawScope.drawAtmosphereVfx(
             }
         }
         AtmosphereEffect.GLOWING_EMBERS -> {
-            for (i in 0..30) {
-                val emberX = (w * ((i * 0.033f + sin(phase * 4f + i) * 0.05f) % 1f))
-                val emberY = h - (h * ((i * 0.035f + phase * 0.8f) % 1f))
+            for (i in 0..25) {
+                val emberX = (w * ((i * 0.038f + sin(phase * 4f + i) * 0.05f) % 1f))
+                val emberY = h - (h * ((i * 0.04f + phase * 0.8f) % 1f))
                 drawCircle(
-                    color = Color(0xFFFFB300).copy(alpha = 0.65f),
+                    color = Color(0xFFFFB300).copy(alpha = 0.55f),
                     radius = (2f + (i % 3)),
                     center = Offset(emberX, emberY)
                 )
             }
         }
         AtmosphereEffect.SPACE_STARS -> {
-            for (i in 0..50) {
-                val starX = (w * (i * 0.02f))
+            for (i in 0..40) {
+                val starX = (w * (i * 0.025f))
                 val starY = (h * ((i * 0.03f * (i % 7)) % 1f))
                 val starAlpha = (sin((phase * 6f + i).toDouble()) + 1f) / 2f
                 drawCircle(
-                    color = Color.White.copy(alpha = (starAlpha * 0.7f).toFloat()),
-                    radius = if (i % 5 == 0) 2.5f else 1.2f,
+                    color = Color.White.copy(alpha = (starAlpha * 0.5f).toFloat()),
+                    radius = if (i % 5 == 0) 2.2f else 1.1f,
                     center = Offset(starX, starY)
                 )
             }
@@ -411,17 +472,17 @@ private fun DrawScope.drawAtmosphereVfx(
             val flareCenter = Offset(w * 0.5f, h * 0.45f)
             drawLine(
                 brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color(0xFF00E5FF).copy(alpha = 0.75f), Color.Transparent)
+                    listOf(Color.Transparent, Color(0xFF00E5FF).copy(alpha = 0.45f), Color.Transparent)
                 ),
                 start = Offset(0f, flareCenter.y),
                 end = Offset(w, flareCenter.y),
-                strokeWidth = 3f
+                strokeWidth = 2.5f
             )
         }
         AtmosphereEffect.FOG_SMOKE -> {
             drawRect(
                 brush = Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.15f), Color.Transparent),
+                    listOf(Color.Transparent, Color.White.copy(alpha = 0.12f), Color.Transparent),
                     startY = h * 0.4f,
                     endY = h
                 )

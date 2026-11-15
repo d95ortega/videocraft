@@ -1,14 +1,11 @@
 package com.example.ui.settings
 
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -16,19 +13,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ai.GeminiAiClient
-import com.example.data.ApiKeyManager
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.ai.FirebaseAiStudioEngine
+import com.example.model.AspectRatioType
+import com.example.model.VisualStyleEnum
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun StudioSettingsScreen(
@@ -37,16 +37,12 @@ fun StudioSettingsScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var inputKey by remember { mutableStateOf(ApiKeyManager.getCustomApiKey(context)) }
-    var isKeyVisible by remember { mutableStateOf(false) }
-    var saveMessage by remember { mutableStateOf<String?>(null) }
-    var testStatus by remember { mutableStateOf<String?>(null) }
-    var isTestingConnection by remember { mutableStateOf(false) }
+    var testTextStatus by remember { mutableStateOf<String?>(null) }
+    var isTestingText by remember { mutableStateOf(false) }
 
-    val activeKey = remember(inputKey, saveMessage) {
-        ApiKeyManager.getActiveApiKey(context)
-    }
-    val hasKey = activeKey.isNotBlank() && !activeKey.contains("MY_GEMINI_API_KEY")
+    var testImageStatus by remember { mutableStateOf<String?>(null) }
+    var testImageUri by remember { mutableStateOf<String?>(null) }
+    var isTestingImage by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -60,26 +56,26 @@ fun StudioSettingsScreen(
             Icon(Icons.Default.Settings, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Configuración & IA Gemini",
+                text = "Configuración & Firebase AI",
                 color = Color.White,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
         }
         Text(
-            text = "Conecta tu clave de Google Gemini para habilitar generación de IA real en tu teléfono",
+            text = "Motores generativos integrados de texto e imagen sin clave manual",
             color = TextSecondaryDark,
             fontSize = 11.sp
         )
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // API Status Card
+        // Firebase AI Logic Status Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = StudioSurfaceElevated),
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, if (hasKey) MintGreen.copy(alpha = 0.4f) else BrightAmber.copy(alpha = 0.4f))
+            border = BorderStroke(1.dp, MintGreen.copy(alpha = 0.45f))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(
@@ -87,14 +83,14 @@ fun StudioSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("ESTADO DE IA GEMINI", color = TextSecondaryDark, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("FIREBASE AI LOGIC", color = TextSecondaryDark, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Surface(
-                        color = if (hasKey) MintGreen.copy(alpha = 0.2f) else BrightAmber.copy(alpha = 0.2f),
+                        color = MintGreen.copy(alpha = 0.2f),
                         shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(
-                            text = if (hasKey) "● Conectado a Gemini AI" else "○ Modo Local (Sin Clave)",
-                            color = if (hasKey) MintGreen else BrightAmber,
+                            text = "● Activo + App Check",
+                            color = MintGreen,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -104,21 +100,19 @@ fun StudioSettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (hasKey) {
-                        "Clave activa detectada (${activeKey.take(7)}...${activeKey.takeLast(4)}). El Guionista IA y la generación de películas se conectan en vivo con la API oficial de Google Gemini 2.5 Flash."
-                    } else {
-                        "Actualmente la app no tiene una clave API de Gemini configurada. Puedes ingresar tu clave gratuita a continuación para desbloquear generación 100% real por IA."
-                    },
+                    text = "VideoCraft está conectado directamente con Firebase AI Logic:\n" +
+                            "• Guion, historias y diálogos: Gemini 3.8 Flash\n" +
+                            "• Generación real de imágenes y fotogramas: Gemini Nano Banana 2.1",
                     color = Color.White.copy(alpha = 0.9f),
                     fontSize = 12.sp,
-                    lineHeight = 16.sp
+                    lineHeight = 17.sp
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Manual Key Input Section
+        // Diagnostics & Live Tests Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = StudioSurfaceDark),
@@ -127,61 +121,19 @@ fun StudioSettingsScreen(
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "Ingresar Clave de API de Gemini",
+                    text = "Diagnóstico en Vivo de IA",
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Pega aquí tu clave API de Google AI Studio (comienza con 'AIzaSy...'). Se guardará en la memoria local de tu dispositivo.",
+                    text = "Prueba directamente en tu teléfono la generación de texto e imagen.",
                     color = TextSecondaryDark,
                     fontSize = 11.sp
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = inputKey,
-                    onValueChange = {
-                        inputKey = it
-                        saveMessage = null
-                        testStatus = null
-                    },
-                    label = { Text("Clave API de Gemini") },
-                    placeholder = { Text("AIzaSy...") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("gemini_api_key_input"),
-                    singleLine = true,
-                    visualTransformation = if (isKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { isKeyVisible = !isKeyVisible }) {
-                            Icon(
-                                if (isKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (isKeyVisible) "Ocultar" else "Mostrar",
-                                tint = TextSecondaryDark
-                            )
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = NeonCyan,
-                        unfocusedBorderColor = StudioCardBorder,
-                        focusedLabelColor = NeonCyan,
-                        unfocusedLabelColor = TextSecondaryDark
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            ApiKeyManager.saveCustomApiKey(context, inputKey)
-                            saveMessage = "¡Clave guardada exitosamente en el dispositivo!"
-                        }
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -189,105 +141,113 @@ fun StudioSettingsScreen(
                 ) {
                     Button(
                         onClick = {
-                            ApiKeyManager.saveCustomApiKey(context, inputKey)
-                            saveMessage = "¡Clave guardada exitosamente en el dispositivo!"
+                            isTestingText = true
+                            testTextStatus = "Conectando con Gemini 3.8 Flash..."
+                            coroutineScope.launch {
+                                val res = FirebaseAiStudioEngine.testTextConnection()
+                                isTestingText = false
+                                testTextStatus = if (res.isSuccess) {
+                                    "✅ Texto OK: ${res.getOrThrow()}"
+                                } else {
+                                    "❌ Error Texto: ${res.exceptionOrNull()?.localizedMessage}"
+                                }
+                            }
                         },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("save_api_key_button"),
+                        enabled = !isTestingText,
                         colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).testTag("test_firebase_text_button")
                     ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Guardar Clave", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        if (isTestingText) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Probando...", fontSize = 11.sp)
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Probar Texto IA", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
 
                     OutlinedButton(
                         onClick = {
-                            val keyToTest = if (inputKey.isNotBlank()) inputKey else activeKey
-                            if (keyToTest.isBlank()) {
-                                testStatus = "⚠️ Por favor ingresa una clave antes de probar."
-                                return@OutlinedButton
-                            }
-                            isTestingConnection = true
-                            testStatus = "Verificando con Google Gemini..."
+                            isTestingImage = true
+                            testImageStatus = "Generando imagen de prueba (15-45s)..."
+                            testImageUri = null
                             coroutineScope.launch {
-                                val result = GeminiAiClient.testConnection(keyToTest)
-                                isTestingConnection = false
-                                if (result.isSuccess) {
-                                    testStatus = "✅ ¡Conexión Exitosa con Google Gemini 2.5 Flash!"
+                                val res = FirebaseAiStudioEngine.generateSceneImage(
+                                    context = context,
+                                    prompt = "A futuristic cinema camera floating in neon space with golden volumetric light",
+                                    visualStyle = VisualStyleEnum.ANAMORPHIC_35MM,
+                                    shotType = "Plano Medio",
+                                    lighting = "Hora Dorada y Neón",
+                                    aspectRatio = AspectRatioType.RATIO_16_9
+                                )
+                                isTestingImage = false
+                                if (res.isSuccess) {
+                                    testImageUri = res.getOrThrow()
+                                    testImageStatus = "✅ ¡Imagen generada con Nano Banana 2.1!"
                                 } else {
-                                    val err = result.exceptionOrNull()?.message ?: "Error desconocido"
-                                    testStatus = "❌ Falló la conexión: $err"
+                                    testImageStatus = "❌ Error Imagen: ${res.exceptionOrNull()?.localizedMessage}"
                                 }
                             }
                         },
-                        enabled = !isTestingConnection,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("test_gemini_connection_button"),
+                        enabled = !isTestingImage,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonCyan),
-                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(8.dp)
+                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).testTag("test_firebase_image_button")
                     ) {
-                        if (isTestingConnection) {
+                        if (isTestingImage) {
                             CircularProgressIndicator(modifier = Modifier.size(14.dp), color = NeonCyan, strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Probando...", fontSize = 12.sp)
+                            Text("Creando...", fontSize = 11.sp)
                         } else {
-                            Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Probar Conexión", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Probar Imagen IA", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
-                if (saveMessage != null) {
+                if (testTextStatus != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = saveMessage!!,
-                        color = MintGreen,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        text = testTextStatus!!,
+                        color = if (testTextStatus!!.startsWith("✅")) MintGreen else CoralPink,
+                        fontSize = 11.sp
                     )
                 }
 
-                if (testStatus != null) {
+                if (testImageStatus != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = testStatus!!,
-                        color = if (testStatus!!.startsWith("✅")) MintGreen else CoralPink,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        text = testImageStatus!!,
+                        color = if (testImageStatus!!.startsWith("✅")) MintGreen else CoralPink,
+                        fontSize = 11.sp
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = StudioCardBorder)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Get Free Key Button
-                OutlinedButton(
-                    onClick = {
-                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))
-                        context.startActivity(browserIntent)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    border = BorderStroke(1.dp, StudioCardBorder),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp), tint = BrightAmber)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Obtener Clave Gratuita en Google AI Studio", fontSize = 12.sp)
+                if (testImageUri != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val parsed = Uri.parse(testImageUri!!)
+                    val data: Any = if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) File(parsed.path!!) else parsed
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(data).crossfade(true).build(),
+                        contentDescription = "Imagen de prueba generada por IA",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Clarification Card: How AI Works in VideoCraft
+        // How AI works in VideoCraft
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = StudioSurfaceElevated),
@@ -298,39 +258,17 @@ fun StudioSettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = BrightAmber, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("¿CÓMO FUNCIONA LA IA EN ESTA APP?", color = BrightAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("¿CÓMO SE GENERAN LAS ESCENAS?", color = BrightAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "1. Guiones y Dirección (Gemini): Cuando ingresas tu clave, Google Gemini escribe títulos, sinopsis, personajes con motivaciones y diálogos escena por escena adaptados exactamente a tu prompt.\n\n" +
-                            "2. Generación Cinemática: La app procesa el guion y compone las escenas con movimientos de cámara (Dolly, Pan, Zoom), iluminación dinámica, efectos de partículas y foley/audio en tiempo real.\n\n" +
-                            "3. Video Generativo Pesado (Sora / Kling): Los modelos que generan píxeles de video hiperrealista requieren granjas de servidores con GPUs masivas y suscripciones de pago por segundo. VideoCraft integra la dirección con IA y renderiza el resultado completo sin depender de servidores de video costosos.",
+                    text = "1. Texto y Guion (Gemini 3.8 Flash): Escribe la historia, escenas, diálogos y parámetros de cámara de tu prompt.\n\n" +
+                            "2. Imágenes Reales (Gemini Nano Banana 2.1): Ilustra fotogramas cinematográficos reales para cada escena y los guarda en tu dispositivo. (Nota: la generación de imágenes con Nano Banana requiere plan Blaze en Firebase).\n\n" +
+                            "3. Reproductor y Montaje 60fps: Anima tus imágenes con movimientos de cámara (Dolly, Zoom, Pan), filtros, subtítulos y banda sonora.",
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // System Specs
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = StudioSurfaceDark),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, StudioCardBorder)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text("ESPECIFICACIONES TÉCNICAS", color = TextSecondaryDark, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("• Modelo de IA: Google Gemini 2.5 Flash / 1.5 Flash", color = Color.White, fontSize = 11.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("• Motor de Dirección: CineAI Procedural Hardware-Accelerated 60fps", color = Color.White, fontSize = 11.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("• Exportación: Guiones formateados y proyecto a almacenamiento de Documents", color = Color.White, fontSize = 11.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("• Almacenamiento Seguro: SharedPreferences cifrado local en el dispositivo", color = Color.White, fontSize = 11.sp)
             }
         }
     }

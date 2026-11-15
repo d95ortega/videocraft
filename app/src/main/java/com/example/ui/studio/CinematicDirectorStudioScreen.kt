@@ -29,15 +29,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import com.example.ai.CineAiDirectorEngine
-import com.example.ai.CineAiScreenplayEngine
-import com.example.ai.GeminiAiClient
-import com.example.data.ApiKeyManager
+import com.example.ai.FirebaseAiStudioEngine
 import com.example.model.*
 import com.example.ui.player.VideoCanvasPlayer
 import com.example.ui.theme.*
+import com.example.viewmodel.AiGenerationUiState
 import com.example.viewmodel.VideoStudioViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -48,13 +45,14 @@ fun CinematicDirectorStudioScreen(
     val project by viewModel.currentProject.collectAsState()
     val currentTime by viewModel.currentTimeSec.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
+    val aiUiState by viewModel.aiUiState.collectAsState()
 
     var promptInput by remember {
         mutableStateOf("Plano general de una nave estelar aterrizando sobre una metrópoli de rascacielos biomecánicos bajo lluvia de neón")
     }
     var selectedGenre by remember { mutableStateOf(CinemaGenre.SCI_FI) }
     var selectedStyle by remember { mutableStateOf(VisualStyleEnum.ANAMORPHIC_35MM) }
-    var selectedModel by remember { mutableStateOf("Gemini 3.8 Flash Director") }
+    val selectedModel = "Gemini 3.8 + Nano Banana 2.1"
     var selectedDurationSec by remember { mutableFloatStateOf(6f) }
     var selectedRatio by remember { mutableStateOf(AspectRatioType.RATIO_16_9) }
 
@@ -66,10 +64,12 @@ fun CinematicDirectorStudioScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    var isGenerating by remember { mutableStateOf(false) }
-    var generationTitle by remember { mutableStateOf("") }
-    var generationProgress by remember { mutableFloatStateOf(0f) }
-    var generationStage by remember { mutableStateOf("") }
+    LaunchedEffect(aiUiState) {
+        if (aiUiState is AiGenerationUiState.Success) {
+            snackbarHostState.showSnackbar((aiUiState as AiGenerationUiState.Success).message)
+            viewModel.clearAiState()
+        }
+    }
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -99,109 +99,27 @@ fun CinematicDirectorStudioScreen(
     }
 
     val onGenerateScene: () -> Unit = {
-        coroutineScope.launch {
-            isGenerating = true
-            generationTitle = "Generando Toma con IA"
-            val stages = listOf(
-                "Analizando prompt y composición..." to 0.25f,
-                "Configurando ${selectedShotType.label.split(" ").first()} con ${selectedCameraMove.label}..." to 0.60f,
-                "Sintetizando iluminación ${selectedLighting.label}..." to 0.85f,
-                "¡Plano cinemático listo!" to 1.0f
-            )
-            for ((text, prog) in stages) {
-                generationStage = text
-                generationProgress = prog
-                delay(280)
-            }
-            delay(150)
-            val clipName = "Toma: ${selectedShotType.label.split(" ").first()} • ${promptInput.take(16)}"
-            val newClip = VideoClip(
-                name = clipName,
-                durationSec = selectedDurationSec,
-                endTrimSec = selectedDurationSec,
-                stockScene = when (selectedGenre) {
-                    CinemaGenre.SCI_FI -> StockSceneType.NEON_PULSE
-                    CinemaGenre.FANTASY_MYTH -> StockSceneType.AURORA_BOREALIS
-                    CinemaGenre.ACTION_THRILLER -> StockSceneType.CYBER_MATRIX
-                    else -> StockSceneType.DARK_CINEMA
-                },
-                filter = when (selectedStyle) {
-                    VisualStyleEnum.CYBERPUNK_NEON -> VideoFilter.CYBER_NEON
-                    VisualStyleEnum.FILM_NOIR -> VideoFilter.FILM_NOIR
-                    else -> VideoFilter.CINEMATIC
-                },
-                transitionIn = TransitionType.ZOOM_IN
-            )
-            val prevDuration = project.totalDurationSec
-            viewModel.addClip(newClip)
-            viewModel.addTextOverlay(
-                TextOverlay(
-                    text = promptInput.take(55),
-                    startTimeSec = prevDuration,
-                    endTimeSec = prevDuration + selectedDurationSec - 0.4f,
-                    textColorHex = 0xFFFFD700L,
-                    fontSizeSp = 18,
-                    animation = TextAnimation.TYPEWRITER,
-                    positionYPercent = 0.84f
-                )
-            )
-            viewModel.seekTo(prevDuration)
-            viewModel.play()
-            isGenerating = false
-            snackbarHostState.showSnackbar("🎬 ¡Nueva toma creada y reproduciéndose en el monitor superior!")
-        }
+        viewModel.generateSingleShotWithAiImage(
+            prompt = promptInput,
+            genre = selectedGenre,
+            style = selectedStyle,
+            shotType = selectedShotType,
+            lighting = selectedLighting,
+            durationSec = selectedDurationSec,
+            aspectRatio = selectedRatio
+        )
     }
 
-    val context = LocalContext.current
-
     val onGenerateFullMovie: () -> Unit = {
-        coroutineScope.launch {
-            isGenerating = true
-            generationTitle = "Produciendo Película con IA"
-            val key = ApiKeyManager.getActiveApiKey(context)
-            val hasKey = key.isNotBlank() && !key.contains("MY_GEMINI_API_KEY")
-
-            generationStage = if (hasKey) "Conectando con Google Gemini 2.5 Flash..." else "Estructurando narrativa cinematográfica..."
-            generationProgress = 0.25f
-            delay(280)
-
-            val movie = if (hasKey) {
-                generationStage = "Generando planos, personajes y diálogos con Gemini..."
-                generationProgress = 0.60f
-                val result = GeminiAiClient.generateAiMovie(key, promptInput, selectedGenre, 4)
-                if (result.isSuccess) {
-                    result.getOrThrow()
-                } else {
-                    val err = result.exceptionOrNull()?.message ?: "Error de red"
-                    generationStage = "Aviso API: $err. Usando motor CineAI..."
-                    delay(300)
-                    CineAiDirectorEngine.generateMovieFromPrompt(
-                        prompt = promptInput,
-                        selectedGenre = selectedGenre,
-                        productionType = MovieProductionType.CINEMATIC_TRAILER
-                    )
-                }
-            } else {
-                generationStage = "Componiendo planos de cámara e iluminación..."
-                generationProgress = 0.70f
-                delay(300)
-                CineAiDirectorEngine.generateMovieFromPrompt(
-                    prompt = promptInput,
-                    selectedGenre = selectedGenre,
-                    productionType = MovieProductionType.CINEMATIC_TRAILER
-                )
-            }
-
-            generationStage = "Sintetizando banda sonora y mezclas..."
-            generationProgress = 1.0f
-            delay(200)
-
-            viewModel.onMovieGenerated(movie)
-            viewModel.play()
-            isGenerating = false
-            val origin = if (hasKey) "Google Gemini AI (En vivo)" else "Motor CineAI"
-            snackbarHostState.showSnackbar("🎬 ¡Película '${movie.title}' creada por $origin y reproduciéndose!")
-        }
+        viewModel.generateFullMovieWithAiImages(
+            prompt = promptInput,
+            genre = selectedGenre,
+            style = selectedStyle,
+            lighting = selectedLighting,
+            productionType = MovieProductionType.CINEMATIC_TRAILER,
+            aspectRatio = selectedRatio,
+            onCompleteSwitchToTheater = false
+        )
     }
 
     BoxWithConstraints(
@@ -363,43 +281,75 @@ fun CinematicDirectorStudioScreen(
             }
         }
 
-        if (isGenerating) {
-            AlertDialog(
-                onDismissRequest = {},
-                containerColor = StudioSurfaceElevated,
-                shape = RoundedCornerShape(16.dp),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            color = CoralPink,
-                            strokeWidth = 3.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(generationTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    }
-                },
-                text = {
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        when (val state = aiUiState) {
+            is AiGenerationUiState.Loading -> {
+                AlertDialog(
+                    onDismissRequest = {},
+                    containerColor = StudioSurfaceElevated,
+                    shape = RoundedCornerShape(16.dp),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                color = CoralPink,
+                                strokeWidth = 3.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(state.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    text = {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(
+                                text = state.stage,
+                                color = TextSecondaryDark,
+                                fontSize = 13.sp
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            LinearProgressIndicator(
+                                progress = { state.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp)),
+                                color = CoralPink,
+                                trackColor = StudioSurfaceDark
+                            )
+                        }
+                    },
+                    confirmButton = {}
+                )
+            }
+            is AiGenerationUiState.Error -> {
+                AlertDialog(
+                    onDismissRequest = { viewModel.clearAiState() },
+                    containerColor = StudioSurfaceElevated,
+                    shape = RoundedCornerShape(16.dp),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = CoralPink)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Error de Generación IA", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    text = {
                         Text(
-                            text = generationStage,
-                            color = TextSecondaryDark,
+                            text = state.message,
+                            color = Color.White.copy(alpha = 0.9f),
                             fontSize = 13.sp
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LinearProgressIndicator(
-                            progress = { generationProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                            color = CoralPink,
-                            trackColor = StudioSurfaceDark
-                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { viewModel.clearAiState() },
+                            colors = ButtonDefaults.buttonColors(containerColor = CoralPink)
+                        ) {
+                            Text("Entendido", fontWeight = FontWeight.Bold)
+                        }
                     }
-                },
-                confirmButton = {}
-            )
+                )
+            }
+            else -> {}
         }
 
         SnackbarHost(
@@ -542,9 +492,9 @@ private fun PanelDeDireccionCard(
     onGenerateFullMovie: () -> Unit,
     onPickMedia: () -> Unit
 ) {
-    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var isEnhancing by remember { mutableStateOf(false) }
+    var enhanceError by remember { mutableStateOf<String?>(null) }
 
     Card(
         modifier = Modifier
@@ -572,18 +522,12 @@ private fun PanelDeDireccionCard(
                     onClick = {
                         coroutineScope.launch {
                             isEnhancing = true
-                            val key = ApiKeyManager.getActiveApiKey(context)
-                            if (key.isNotBlank() && !key.contains("MY_GEMINI_API_KEY")) {
-                                val result = GeminiAiClient.enhancePrompt(key, promptInput, selectedGenre, selectedStyle)
-                                if (result.isSuccess) {
-                                    onPromptChange(result.getOrThrow())
-                                } else {
-                                    val fallback = CineAiScreenplayEngine.enhancePromptWithAi(promptInput, selectedGenre, selectedStyle)
-                                    onPromptChange(fallback)
-                                }
+                            enhanceError = null
+                            val result = FirebaseAiStudioEngine.enhancePrompt(promptInput, selectedGenre, selectedStyle)
+                            if (result.isSuccess) {
+                                onPromptChange(result.getOrThrow())
                             } else {
-                                val fallback = CineAiScreenplayEngine.enhancePromptWithAi(promptInput, selectedGenre, selectedStyle)
-                                onPromptChange(fallback)
+                                enhanceError = result.exceptionOrNull()?.localizedMessage ?: "Error mejorando el prompt."
                             }
                             isEnhancing = false
                         }
@@ -604,6 +548,14 @@ private fun PanelDeDireccionCard(
                         Text("Mejorar con IA", color = BrightAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+            }
+            if (enhanceError != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Error: $enhanceError",
+                    color = CoralPink,
+                    fontSize = 11.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -732,9 +684,9 @@ private fun PanelDeDireccionCard(
                         .height(46.dp)
                         .testTag("generate_scene_button")
                 ) {
-                    Icon(Icons.Default.MovieFilter, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Añadir Toma", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Imagen Toma IA", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
