@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile metadata scoped strictly to the owning user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile photo URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "VideoProjectRecord": {
+      "title": "VideoProjectRecord",
+      "description": "User-authored VideoCraft editing timeline project synced to Firestore using native maps and lists.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Project title."
+        },
+        "aspectRatioTag": {
+          "type": "string",
+          "enum": ["9:16", "16:9", "1:1", "4:5"],
+          "description": "Canvas aspect ratio tag."
+        },
+        "clips": {
+          "type": "array",
+          "description": "Ordered list of timeline video clip maps (max 50)."
+        },
+        "textOverlays": {
+          "type": "array",
+          "description": "List of text overlay maps (max 100)."
+        },
+        "stickers": {
+          "type": "array",
+          "description": "List of sticker overlay maps (max 100)."
+        },
+        "audioTrack": {
+          "type": "object",
+          "description": "Optional selected audio track map."
+        },
+        "exported": {
+          "type": "boolean",
+          "description": "Whether the project has been exported."
+        },
+        "exportedUri": {
+          "type": "string",
+          "description": "Optional local URI of the last exported video."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "aspectRatioTag",
+        "clips",
+        "textOverlays",
+        "stickers",
+        "exported",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiMovieRecord": {
+      "title": "AiMovieRecord",
+      "description": "User-authored AI movie project and storyboard scenes synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Movie title."
+        },
+        "tagline": {
+          "type": "string",
+          "description": "Movie tagline."
+        },
+        "synopsis": {
+          "type": "string",
+          "description": "Movie synopsis."
+        },
+        "originalPrompt": {
+          "type": "string",
+          "description": "Prompt used to generate the movie."
+        },
+        "genre": {
+          "type": "string",
+          "description": "CinemaGenre enum name."
+        },
+        "productionType": {
+          "type": "string",
+          "description": "MovieProductionType enum name."
+        },
+        "aspectRatioTag": {
+          "type": "string",
+          "enum": ["9:16", "16:9", "1:1", "4:5"],
+          "description": "Aspect ratio tag."
+        },
+        "director": {
+          "type": "string",
+          "description": "Director label."
+        },
+        "scenes": {
+          "type": "array",
+          "description": "Ordered list of scene maps (max 20)."
+        },
+        "exported": {
+          "type": "boolean",
+          "description": "Whether the movie has been exported."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "tagline",
+        "synopsis",
+        "originalPrompt",
+        "genre",
+        "productionType",
+        "aspectRatioTag",
+        "director",
+        "scenes",
+        "exported",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile document isolated by Firebase Auth UID."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/VideoProjectRecord" },
+      "description": "User-owned VideoCraft editing projects."
+    },
+    "/users/{userId}/movies/{movieId}": {
+      "schema": { "$ref": "#/entities/AiMovieRecord" },
+      "description": "User-owned AI-generated movies and storyboard scenes."
+    }
+  }
+}

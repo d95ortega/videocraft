@@ -34,6 +34,7 @@ import com.example.ui.storyboard.AutomaticStoryboardScreen
 import com.example.ui.studio.CinematicDirectorStudioScreen
 import com.example.ui.studio.VideoStudioScreen
 import com.example.ui.theme.*
+import com.example.viewmodel.CloudSyncUiState
 import com.example.viewmodel.VideoStudioViewModel
 import kotlinx.coroutines.launch
 
@@ -41,6 +42,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun MainScreen(
     viewModel: VideoStudioViewModel,
+    currentUserDisplayName: String = "Director VideoCraft",
+    currentUserEmail: String? = null,
+    onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -51,6 +55,7 @@ fun MainScreen(
     val project by viewModel.currentProject.collectAsState()
     val currentMovie by viewModel.currentMovie.collectAsState()
     val savedProjects by viewModel.savedProjects.collectAsState()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsState()
     val aiUiState by viewModel.aiUiState.collectAsState()
     val sceneImageLoadingIds by viewModel.sceneImageLoadingIds.collectAsState()
     val sceneImageErrors by viewModel.sceneImageErrors.collectAsState()
@@ -142,13 +147,18 @@ fun MainScreen(
                                     maxLines = 1
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
+                                val (syncLabel, syncColor) = when (cloudSyncState) {
+                                    is CloudSyncUiState.Synced -> "Nube ✓" to MintGreen
+                                    is CloudSyncUiState.Syncing -> "Sinc…" to NeonCyan
+                                    is CloudSyncUiState.Error -> "Sin sync" to CoralPink
+                                }
                                 Surface(
-                                    color = MintGreen.copy(alpha = 0.2f),
+                                    color = syncColor.copy(alpha = 0.2f),
                                     shape = RoundedCornerShape(4.dp)
                                 ) {
                                     Text(
-                                        text = "Guardado ✓",
-                                        color = MintGreen,
+                                        text = syncLabel,
+                                        color = syncColor,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -415,7 +425,13 @@ fun MainScreen(
                                 })
                             }
                             FilmStudioSection.SETTINGS, FilmStudioSection.LOCATIONS, FilmStudioSection.AUDIO_POST -> {
-                                StudioSettingsScreen()
+                                StudioSettingsScreen(
+                                    currentUserDisplayName = currentUserDisplayName,
+                                    currentUserEmail = currentUserEmail,
+                                    cloudSyncState = cloudSyncState,
+                                    onSyncNow = { viewModel.syncNow() },
+                                    onSignOut = onSignOut
+                                )
                             }
                         }
                     }

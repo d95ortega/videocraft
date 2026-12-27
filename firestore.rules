@@ -1,0 +1,171 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidAspectRatio(tag) {
+      return tag is string && tag in ['9:16', '16:9', '1:1', '4:5'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 0 && data.displayName.size() <= 100 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVideoProject(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             isValidAspectRatio(data.aspectRatioTag) &&
+             data.clips is list && data.clips.size() <= 50 &&
+             (data.clips.size() == 0 || data.clips[0] is map) &&
+             data.textOverlays is list && data.textOverlays.size() <= 100 &&
+             (data.textOverlays.size() == 0 || data.textOverlays[0] is map) &&
+             data.stickers is list && data.stickers.size() <= 100 &&
+             (data.stickers.size() == 0 || data.stickers[0] is map) &&
+             (!('audioTrack' in data) || data.audioTrack is map) &&
+             data.exported is bool &&
+             (!('exportedUri' in data) || (data.exportedUri is string && data.exportedUri.size() <= 1000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAiMovie(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.tagline is string && data.tagline.size() <= 300 &&
+             data.synopsis is string && data.synopsis.size() <= 2000 &&
+             data.originalPrompt is string && data.originalPrompt.size() <= 2000 &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 50 &&
+             data.productionType is string && data.productionType.size() >= 1 && data.productionType.size() <= 50 &&
+             isValidAspectRatio(data.aspectRatioTag) &&
+             data.director is string && data.director.size() <= 120 &&
+             data.scenes is list && data.scenes.size() <= 20 &&
+             (data.scenes.size() == 0 || data.scenes[0] is map) &&
+             data.exported is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Per-user profile document
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // User-owned VideoCraft timeline projects
+      match /projects/{projectId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(projectId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(projectId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'aspectRatioTag', 'clips',
+                           'textOverlays', 'stickers', 'exported', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'aspectRatioTag', 'clips',
+                           'textOverlays', 'stickers', 'audioTrack',
+                           'exported', 'exportedUri', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidVideoProject(incoming(), userId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(projectId) &&
+                         isValidVideoProject(incoming(), userId) &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'aspectRatioTag', 'clips', 'textOverlays',
+                           'stickers', 'audioTrack', 'exported', 'exportedUri', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(projectId) && isOwner(userId);
+      }
+
+      // User-owned AI movies and storyboards
+      match /movies/{movieId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(movieId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(movieId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'tagline', 'synopsis', 'originalPrompt',
+                           'genre', 'productionType', 'aspectRatioTag', 'director',
+                           'scenes', 'exported', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'tagline', 'synopsis', 'originalPrompt',
+                           'genre', 'productionType', 'aspectRatioTag', 'director',
+                           'scenes', 'exported', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAiMovie(incoming(), userId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(movieId) &&
+                         isValidAiMovie(incoming(), userId) &&
+                         isOwner(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'tagline', 'synopsis', 'originalPrompt',
+                           'genre', 'productionType', 'aspectRatioTag', 'director',
+                           'scenes', 'exported', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(movieId) && isOwner(userId);
+      }
+    }
+  }
+}

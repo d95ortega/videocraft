@@ -27,11 +27,17 @@ import com.example.ai.FirebaseAiStudioEngine
 import com.example.model.AspectRatioType
 import com.example.model.VisualStyleEnum
 import com.example.ui.theme.*
+import com.example.viewmodel.CloudSyncUiState
 import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
 fun StudioSettingsScreen(
+    currentUserDisplayName: String = "Director VideoCraft",
+    currentUserEmail: String? = null,
+    cloudSyncState: CloudSyncUiState = CloudSyncUiState.Syncing,
+    onSyncNow: () -> Unit = {},
+    onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -67,6 +73,103 @@ fun StudioSettingsScreen(
             color = TextSecondaryDark,
             fontSize = 11.sp
         )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Google Account & Cloud Firestore Sync Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = StudioSurfaceElevated),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(
+                1.dp,
+                when (cloudSyncState) {
+                    is CloudSyncUiState.Synced -> MintGreen.copy(alpha = 0.5f)
+                    is CloudSyncUiState.Error -> CoralPink.copy(alpha = 0.6f)
+                    is CloudSyncUiState.Syncing -> NeonCyan.copy(alpha = 0.5f)
+                }
+            )
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("CUENTA GOOGLE & FIRESTORE", color = TextSecondaryDark, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    val (badgeText, badgeColor) = when (cloudSyncState) {
+                        is CloudSyncUiState.Synced -> "● Sincronizado (${cloudSyncState.count})" to MintGreen
+                        is CloudSyncUiState.Syncing -> "● Sincronizando..." to NeonCyan
+                        is CloudSyncUiState.Error -> "● Error Sync" to CoralPink
+                    }
+                    Surface(
+                        color = badgeColor.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = badgeColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = currentUserDisplayName,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (!currentUserEmail.isNullOrBlank()) {
+                    Text(
+                        text = currentUserEmail,
+                        color = TextSecondaryDark,
+                        fontSize = 12.sp
+                    )
+                }
+                if (cloudSyncState is CloudSyncUiState.Error) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = cloudSyncState.message,
+                        color = CoralPink,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSyncNow,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonCyan),
+                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).testTag("sync_now_button")
+                    ) {
+                        Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sincronizar", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralPink),
+                        border = BorderStroke(1.dp, CoralPink.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).testTag("sign_out_button")
+                    ) {
+                        Icon(Icons.Default.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cerrar sesión", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 

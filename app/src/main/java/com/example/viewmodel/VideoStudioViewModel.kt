@@ -1,21 +1,30 @@
 package com.example.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import android.content.Context
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.CineAiDirectorEngine
 import com.example.ai.FirebaseAiStudioEngine
 import com.example.data.AudioCatalog
+import com.example.data.FirestoreProjectRepository
 import com.example.data.StudioAudioSynthesizer
 import com.example.database.ProjectJsonParser
 import com.example.database.VideoCraftDatabase
 import com.example.model.*
 import com.example.ui.ai.AiScriptResult
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class StudioScreenTab {
@@ -33,9 +42,19 @@ sealed interface AiGenerationUiState {
     data class Error(val message: String) : AiGenerationUiState
 }
 
-class VideoStudioViewModel(application: Application) : AndroidViewModel(application) {
+sealed interface CloudSyncUiState {
+    data object Syncing : CloudSyncUiState
+    data class Synced(val count: Int) : CloudSyncUiState
+    data class Error(val message: String) : CloudSyncUiState
+}
 
-    private val db = VideoCraftDatabase.getDatabase(application)
+class VideoStudioViewModel(
+    private val appContext: Context,
+    private val firestoreRepository: FirestoreProjectRepository,
+    val currentUserId: String
+) : ViewModel() {
+
+    private val db = VideoCraftDatabase.getDatabase(appContext)
     private val dao = db.projectDao()
     private val audioSynth = StudioAudioSynthesizer()
 
@@ -59,6 +78,9 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _savedProjects = MutableStateFlow<List<VideoProject>>(emptyList())
     val savedProjects: StateFlow<List<VideoProject>> = _savedProjects.asStateFlow()
+
+    private val _cloudSyncState = MutableStateFlow<CloudSyncUiState>(CloudSyncUiState.Syncing)
+    val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
 
     private val _currentTimeSec = MutableStateFlow(0f)
     val currentTimeSec: StateFlow<Float> = _currentTimeSec.asStateFlow()
@@ -85,11 +107,61 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
     private var audioJob: Job? = null
 
     init {
-        // Load saved projects from Room
+        // Load local cache immediately for offline resilience
         viewModelScope.launch {
             dao.getAllProjects().collect { entities ->
-                val projects = entities.map { ProjectJsonParser.toModel(it) }
-                _savedProjects.value = projects
+                if (_savedProjects.value.isEmpty() && entities.isNotEmpty()) {
+                    _savedProjects.value = entities.map { ProjectJsonParser.toModel(it) }
+                }
+            }
+        }
+
+        // Ensure signed-in user profile exists in Firestore and start cloud listeners
+        if (currentUserId.isNotBlank()) {
+            viewModelScope.launch {
+                Firebase.auth.currentUser?.let { user ->
+                    val profileRes = firestoreRepository.ensureUserProfile(user)
+                    if (profileRes.isFailure) {
+                        _cloudSyncState.value = CloudSyncUiState.Error(
+                            profileRes.exceptionOrNull()?.localizedMessage ?: "No se pudo verificar el perfil en Firestore"
+                        )
+                    }
+                }
+            }
+
+            viewModelScope.launch {
+                firestoreRepository.observeProjects()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        _cloudSyncState.value = CloudSyncUiState.Error(
+                            rootError.localizedMessage ?: "Error de sincronización en la nube"
+                        )
+                    }
+                    .collect { cloudProjects ->
+                        _savedProjects.value = cloudProjects
+                        _cloudSyncState.value = CloudSyncUiState.Synced(cloudProjects.size)
+                    }
+            }
+
+            viewModelScope.launch {
+                firestoreRepository.observeMovies()
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        _cloudSyncState.value = CloudSyncUiState.Error(
+                            rootError.localizedMessage ?: "Error al cargar películas en la nube"
+                        )
+                    }
+                    .collect { cloudMovies ->
+                        _savedMovies.value = cloudMovies
+                    }
             }
         }
     }
@@ -111,6 +183,7 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
         _selectedClipIndex.value = 0
         _currentTab.value = StudioScreenTab.THEATER
         persistCurrentProject()
+        persistMovieToCloud(movie)
     }
 
     fun openMovieInEditor(movie: AiMovieProject) {
@@ -122,6 +195,7 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
         _selectedClipIndex.value = 0
         _currentTab.value = StudioScreenTab.STUDIO
         persistCurrentProject()
+        persistMovieToCloud(movie)
     }
 
     fun updateMovieScenes(updatedMovie: AiMovieProject) {
@@ -130,6 +204,7 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
         _currentProject.value = converted
         _savedMovies.value = listOf(updatedMovie) + _savedMovies.value.filterNot { it.id == updatedMovie.id }
         persistCurrentProject()
+        persistMovieToCloud(updatedMovie)
     }
 
     fun clearAiState() {
@@ -151,7 +226,6 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
                 stage = "Sintetizando imagen cinematográfica con Gemini Nano Banana 2.1 (15–45s)...",
                 progress = 0.45f
             )
-            val appContext = getApplication<Application>().applicationContext
             val result = FirebaseAiStudioEngine.generateSceneImage(
                 context = appContext,
                 prompt = prompt,
@@ -232,7 +306,6 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             val baseMovie = movieResult.getOrThrow()
-            val appContext = getApplication<Application>().applicationContext
             val updatedScenes = baseMovie.scenes.toMutableList()
             val totalScenes = updatedScenes.size
 
@@ -284,7 +357,6 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
     ) {
         val movie = _currentMovie.value ?: return
         viewModelScope.launch {
-            val appContext = getApplication<Application>().applicationContext
             val updated = movie.scenes.toMutableList()
             val pendingIndices = updated.indices.filter { updated[it].imageUri.isNullOrBlank() }
             if (pendingIndices.isEmpty()) {
@@ -328,7 +400,6 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             _sceneImageLoadingIds.value = _sceneImageLoadingIds.value + sceneId
             _sceneImageErrors.value = _sceneImageErrors.value - sceneId
-            val appContext = getApplication<Application>().applicationContext
             val res = FirebaseAiStudioEngine.generateSceneImage(
                 context = appContext,
                 prompt = scene.visualPrompt,
@@ -539,6 +610,13 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
     fun deleteSavedProject(id: String) {
         viewModelScope.launch {
             dao.deleteById(id)
+            _cloudSyncState.value = CloudSyncUiState.Syncing
+            val res = firestoreRepository.deleteProject(id)
+            if (res.isFailure) {
+                _cloudSyncState.value = CloudSyncUiState.Error(
+                    res.exceptionOrNull()?.localizedMessage ?: "No se pudo eliminar en la nube"
+                )
+            }
             if (_currentProject.value.id == id) {
                 createNewProject()
             }
@@ -641,15 +719,41 @@ class VideoStudioViewModel(application: Application) : AndroidViewModel(applicat
         persistCurrentProject()
     }
 
+    fun syncNow() {
+        persistCurrentProject()
+        _currentMovie.value?.let { persistMovieToCloud(it) }
+    }
+
     private fun persistCurrentProject() {
+        val projectSnapshot = _currentProject.value
         viewModelScope.launch {
-            val entity = ProjectJsonParser.toEntity(_currentProject.value)
+            val entity = ProjectJsonParser.toEntity(projectSnapshot)
             dao.insertOrUpdate(entity)
+            _cloudSyncState.value = CloudSyncUiState.Syncing
+            val res = firestoreRepository.upsertProject(projectSnapshot)
+            if (res.isSuccess) {
+                _cloudSyncState.value = CloudSyncUiState.Synced(_savedProjects.value.size.coerceAtLeast(1))
+            } else {
+                _cloudSyncState.value = CloudSyncUiState.Error(
+                    res.exceptionOrNull()?.localizedMessage ?: "Error al guardar en Firestore"
+                )
+            }
+        }
+    }
+
+    private fun persistMovieToCloud(movie: AiMovieProject) {
+        viewModelScope.launch {
+            val res = firestoreRepository.upsertMovie(movie)
+            if (res.isFailure) {
+                _cloudSyncState.value = CloudSyncUiState.Error(
+                    res.exceptionOrNull()?.localizedMessage ?: "Error al guardar película en Firestore"
+                )
+            }
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        audioSynth.stop()
+        pause()
     }
 }
