@@ -188,6 +188,7 @@ fun AuthScreen(
                             scope = scope,
                             onAuthCancelled = {
                                 isLoading = false
+                                errorMessage = "Se canceló o cerró el inicio de sesión de Google. Si ocurrió al tocar tu correo, verifica que la huella SHA-1 del APK coincida con Firebase."
                             }
                         )
                     },
