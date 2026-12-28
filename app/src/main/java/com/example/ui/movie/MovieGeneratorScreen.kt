@@ -400,13 +400,17 @@ fun MovieGeneratorScreen(
                         errorMessage = null
                         isGenerating = true
                         generationProgress = 0.15f
-                        currentStageText = "Escribiendo guion y escenas con Gemini 3.8 Flash..."
+                        currentStageText = "Iniciando historia por partes con Gemini Flash (streaming)..."
                         coroutineScope.launch {
                             val movieRes = FirebaseAiStudioEngine.generateAiMovie(
                                 prompt = promptInput,
                                 genre = selectedGenre,
                                 productionType = selectedProductionType,
-                                aspectRatio = selectedRatio
+                                aspectRatio = selectedRatio,
+                                onProgress = { stage, progress ->
+                                    currentStageText = stage
+                                    generationProgress = progress
+                                }
                             )
                             if (movieRes.isFailure) {
                                 isGenerating = false

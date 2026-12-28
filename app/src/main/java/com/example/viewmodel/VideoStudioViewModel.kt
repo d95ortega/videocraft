@@ -290,14 +290,21 @@ class VideoStudioViewModel(
         viewModelScope.launch {
             _aiUiState.value = AiGenerationUiState.Loading(
                 title = "Dirigiendo Película con IA",
-                stage = "Paso 1/2: Escribiendo guion, personajes y escenas con Gemini 3.8 Flash...",
-                progress = 0.15f
+                stage = "Iniciando generación por partes con Gemini Flash (streaming)...",
+                progress = 0.04f
             )
             val movieResult = FirebaseAiStudioEngine.generateAiMovie(
                 prompt = prompt,
                 genre = genre,
                 productionType = productionType,
-                aspectRatio = aspectRatio
+                aspectRatio = aspectRatio,
+                onProgress = { stage, progress ->
+                    _aiUiState.value = AiGenerationUiState.Loading(
+                        title = "Dirigiendo Película con IA",
+                        stage = stage,
+                        progress = progress
+                    )
+                }
             )
             if (movieResult.isFailure) {
                 val err = movieResult.exceptionOrNull()?.localizedMessage ?: "Error al generar la estructura de la película."
