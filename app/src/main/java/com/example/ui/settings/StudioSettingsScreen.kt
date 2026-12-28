@@ -1,5 +1,8 @@
 package com.example.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.BuildConfig
 import com.example.ai.AppCheckDiagnostics
 import com.example.ai.FirebaseAiStudioEngine
 import com.example.model.AspectRatioType
@@ -55,6 +59,7 @@ fun StudioSettingsScreen(
 
     var appCheckStatus by remember { mutableStateOf<String?>(null) }
     var isCheckingToken by remember { mutableStateOf(false) }
+    var copiedDebugToken by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -264,6 +269,34 @@ fun StudioSettingsScreen(
                         color = if (appCheckStatus!!.startsWith("✅")) MintGreen else CoralPink,
                         fontSize = 11.sp
                     )
+                }
+                if (BuildConfig.DEBUG) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val token = AppCheckDiagnostics.enableAndGetDebugToken(context)
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", token))
+                            copiedDebugToken = token
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightAmber),
+                        border = BorderStroke(1.dp, BrightAmber.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("copy_appcheck_debug_token_button")
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Activar y Copiar Token Debug", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (copiedDebugToken != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Copiado al portapapeles:\n$copiedDebugToken\n\nPégalo en Firebase Console → App Check → com.aistudio.videocraft.qkryvm → Manage debug tokens, guarda, y cierra/abre la app por completo.",
+                            color = BrightAmber,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
                 }
             }
         }

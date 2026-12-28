@@ -9,6 +9,8 @@ import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 
+import java.util.UUID
+
 private const val TAG = "AppCheckInit"
 
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
@@ -18,6 +20,7 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 private const val APPCHECK_STATE_PREFS = "videocraft_appcheck_prefs"
 private const val DEBUG_TOKEN_FROM_INTENT_KEY = "debug_token_from_intent"
+private const val USER_DEBUG_MODE_KEY = "user_debug_mode_enabled"
 private const val PENDING_RECAPTCHA_PLACEHOLDER = "recaptcha-site-key-pending-publish"
 
 object AppCheckDiagnostics {
@@ -40,6 +43,25 @@ object AppCheckDiagnostics {
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun enableAndGetDebugToken(context: Context): String {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        val persistenceKey = FirebaseApp.getInstance().persistenceKey
+        val debugPrefs = context.getSharedPreferences(
+            "$DEBUG_STORE_PREFIX$persistenceKey",
+            Context.MODE_PRIVATE
+        )
+        val token = debugPrefs.getString(DEBUG_SECRET_KEY, null)?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString()
+        debugPrefs.edit().putString(DEBUG_SECRET_KEY, token).commit()
+        context.getSharedPreferences(APPCHECK_STATE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(USER_DEBUG_MODE_KEY, true)
+            .commit()
+        return token
     }
 }
 
@@ -93,6 +115,13 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 AppCheckDiagnostics.activeProvider = "Debug (guardado AI Studio)"
                 AppCheckDiagnostics.lastInitError = null
                 Log.d(TAG, "Reusing previously provisioned App Check debug token.")
+            } else if (statePrefs.getBoolean(USER_DEBUG_MODE_KEY, false)) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+                AppCheckDiagnostics.activeProvider = "Debug (manual en teléfono)"
+                AppCheckDiagnostics.lastInitError = null
+                Log.d(TAG, "Using user-enabled App Check debug token on device.")
             } else {
                 // Standalone debug APK (e.g., downloaded from GitHub Actions onto a real phone):
                 // prefer reCAPTCHA Enterprise when configured so AI calls pass App Check attestation.
