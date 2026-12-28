@@ -20,6 +20,29 @@ private const val APPCHECK_STATE_PREFS = "videocraft_appcheck_prefs"
 private const val DEBUG_TOKEN_FROM_INTENT_KEY = "debug_token_from_intent"
 private const val PENDING_RECAPTCHA_PLACEHOLDER = "recaptcha-site-key-pending-publish"
 
+object AppCheckDiagnostics {
+    @Volatile
+    var activeProvider: String = "Sin inicializar"
+        internal set
+
+    @Volatile
+    var lastInitError: String? = null
+        internal set
+
+    fun readStoredDebugSecret(context: Context): String? {
+        return try {
+            val persistenceKey = FirebaseApp.getInstance().persistenceKey
+            val prefs = context.getSharedPreferences(
+                "$DEBUG_STORE_PREFIX$persistenceKey",
+                Context.MODE_PRIVATE
+            )
+            prefs.getString(DEBUG_SECRET_KEY, null)?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
 private fun resolveRecaptchaSiteKey(context: Context): String? {
     val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
     if (resId == 0) {
@@ -60,11 +83,15 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                AppCheckDiagnostics.activeProvider = "Debug (Intent AI Studio)"
+                AppCheckDiagnostics.lastInitError = null
                 Log.d(TAG, "App Check debug secret configured from Intent; DebugAppCheckProviderFactory installed.")
             } else if (statePrefs.getBoolean(DEBUG_TOKEN_FROM_INTENT_KEY, false)) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                AppCheckDiagnostics.activeProvider = "Debug (guardado AI Studio)"
+                AppCheckDiagnostics.lastInitError = null
                 Log.d(TAG, "Reusing previously provisioned App Check debug token.")
             } else {
                 // Standalone debug APK (e.g., downloaded from GitHub Actions onto a real phone):
@@ -74,12 +101,16 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    AppCheckDiagnostics.activeProvider = "reCAPTCHA Enterprise"
+                    AppCheckDiagnostics.lastInitError = null
                     Log.d(TAG, "Standalone debug build: RecaptchaAppCheckProviderFactory installed.")
                 } else {
                     Log.w(TAG, "No debug token and no reCAPTCHA site key; falling back to DebugAppCheckProviderFactory.")
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance()
                     )
+                    AppCheckDiagnostics.activeProvider = "Debug (sin clave reCAPTCHA)"
+                    AppCheckDiagnostics.lastInitError = null
                 }
             }
         } else {
@@ -88,10 +119,15 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
+                AppCheckDiagnostics.activeProvider = "reCAPTCHA Enterprise (Release)"
+                AppCheckDiagnostics.lastInitError = null
                 Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+            } else {
+                AppCheckDiagnostics.activeProvider = "Sin proveedor (falta reCAPTCHA)"
             }
         }
     } catch (e: Exception) {
+        AppCheckDiagnostics.lastInitError = e.localizedMessage ?: e.javaClass.simpleName
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }

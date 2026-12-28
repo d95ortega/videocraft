@@ -23,12 +23,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.ai.AppCheckDiagnostics
 import com.example.ai.FirebaseAiStudioEngine
 import com.example.model.AspectRatioType
 import com.example.model.VisualStyleEnum
 import com.example.ui.theme.*
 import com.example.viewmodel.CloudSyncUiState
+import com.google.firebase.appcheck.FirebaseAppCheck
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import java.io.File
 
 @Composable
@@ -49,6 +52,9 @@ fun StudioSettingsScreen(
     var testImageStatus by remember { mutableStateOf<String?>(null) }
     var testImageUri by remember { mutableStateOf<String?>(null) }
     var isTestingImage by remember { mutableStateOf(false) }
+
+    var appCheckStatus by remember { mutableStateOf<String?>(null) }
+    var isCheckingToken by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -205,11 +211,60 @@ fun StudioSettingsScreen(
                 Text(
                     text = "VideoCraft está conectado directamente con Firebase AI Logic:\n" +
                             "• Guion, historias y diálogos: Gemini 3.8 Flash\n" +
-                            "• Generación real de imágenes y fotogramas: Gemini Nano Banana 2.1",
+                            "• Generación real de imágenes y fotogramas: Gemini Nano Banana 2.1\n" +
+                            "• App Check activo: ${AppCheckDiagnostics.activeProvider}",
                     color = Color.White.copy(alpha = 0.9f),
                     fontSize = 12.sp,
                     lineHeight = 17.sp
                 )
+                if (!AppCheckDiagnostics.lastInitError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Error inicio App Check: ${AppCheckDiagnostics.lastInitError}",
+                        color = CoralPink,
+                        fontSize = 11.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        isCheckingToken = true
+                        appCheckStatus = "Solicitando token de App Check..."
+                        coroutineScope.launch {
+                            try {
+                                val tokenResult = FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
+                                isCheckingToken = false
+                                appCheckStatus = "✅ Token obtenido (${AppCheckDiagnostics.activeProvider}, ${tokenResult.token.length} chars)"
+                            } catch (e: Exception) {
+                                isCheckingToken = false
+                                appCheckStatus = "❌ Error Token (${AppCheckDiagnostics.activeProvider}): ${e.localizedMessage ?: e.javaClass.simpleName}"
+                            }
+                        }
+                    },
+                    enabled = !isCheckingToken,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MintGreen),
+                    border = BorderStroke(1.dp, MintGreen.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("verify_appcheck_token_button")
+                ) {
+                    if (isCheckingToken) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = MintGreen, strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Verificando...", fontSize = 11.sp)
+                    } else {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Verificar Token App Check", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (appCheckStatus != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = appCheckStatus!!,
+                        color = if (appCheckStatus!!.startsWith("✅")) MintGreen else CoralPink,
+                        fontSize = 11.sp
+                    )
+                }
             }
         }
 
