@@ -1,0 +1,17 @@
+{
+  "name": "videocraft-functions",
+  "description": "Cloud Functions for VideoCraft image-to-video generation using Vertex AI Veo 3.1 Fast with per-user daily quota",
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "scripts": {
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.2.0",
+    "firebase-functions": "^6.3.2",
+    "google-auth-library": "^9.15.1"
+  },
+  "private": true
+}

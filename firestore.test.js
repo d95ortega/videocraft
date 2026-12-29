@@ -303,3 +303,27 @@ test("Movies: owner CRUD and list succeed; cross-user and oversized scenes fail"
   // Delete allowed by owner
   await assertSucceeds(moviesRef.doc("movie-1").delete());
 });
+
+test("videoQuota and videoJobs: owner can read; all client writes and cross-user reads denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceQuotaRef = aliceDb.collection("users").doc(ALICE_UID).collection("videoQuota").doc("2026-12-28");
+  const aliceJobsRef = aliceDb.collection("users").doc(ALICE_UID).collection("videoJobs");
+
+  // Client writes strictly denied (server-only via Admin SDK)
+  await assertFails(aliceQuotaRef.set({ usedCount: 0, dailyLimit: 2 }));
+  await assertFails(aliceJobsRef.doc("job-1").set({ userId: ALICE_UID, status: "COMPLETED" }));
+
+  // Owner reads/list allowed (empty docs allowed)
+  await assertSucceeds(aliceQuotaRef.get());
+  await assertSucceeds(aliceJobsRef.get());
+  await assertSucceeds(aliceJobsRef.doc("job-1").get());
+
+  // List on videoQuota denied
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("videoQuota").get());
+
+  // Cross-user reads denied
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("videoQuota").doc("2026-12-28").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("videoJobs").get());
+});
+

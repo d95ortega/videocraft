@@ -34,7 +34,9 @@ import com.example.ui.storyboard.AutomaticStoryboardScreen
 import com.example.ui.studio.CinematicDirectorStudioScreen
 import com.example.ui.studio.VideoStudioScreen
 import com.example.ui.theme.*
+import com.example.ui.video.ImageToVideoScreen
 import com.example.viewmodel.CloudSyncUiState
+import com.example.viewmodel.ImageToVideoViewModel
 import com.example.viewmodel.VideoStudioViewModel
 import kotlinx.coroutines.launch
 
@@ -42,6 +44,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MainScreen(
     viewModel: VideoStudioViewModel,
+    imageToVideoViewModel: ImageToVideoViewModel,
     currentUserDisplayName: String = "Director VideoCraft",
     currentUserEmail: String? = null,
     onSignOut: () -> Unit = {},
@@ -250,9 +253,9 @@ fun MainScreen(
                         ) {
                             val quickTabs = listOf(
                                 Triple(FilmStudioSection.STUDIO, "Estudio", Icons.Default.VideoCameraBack),
+                                Triple(FilmStudioSection.IMAGE_TO_VIDEO, "Img→Vid", Icons.Default.MotionPhotosAuto),
                                 Triple(FilmStudioSection.SCREENPLAY, "Guionista", Icons.Default.AutoAwesome),
                                 Triple(FilmStudioSection.STORYBOARD, "Storyboard", Icons.Default.AutoAwesomeMotion),
-                                Triple(FilmStudioSection.PC_MODE, "PC/Web", Icons.Default.LaptopMac),
                                 Triple(FilmStudioSection.TIMELINE_EDITOR, "Montaje", Icons.Default.MovieCreation)
                             )
 
@@ -303,6 +306,7 @@ fun MainScreen(
                         ) {
                             val railTabs = listOf(
                                 Triple(FilmStudioSection.STUDIO, "Estudio", Icons.Default.VideoCameraBack),
+                                Triple(FilmStudioSection.IMAGE_TO_VIDEO, "Img→Vid", Icons.Default.MotionPhotosAuto),
                                 Triple(FilmStudioSection.SCREENPLAY, "Guion", Icons.Default.AutoAwesome),
                                 Triple(FilmStudioSection.CHARACTERS, "Elenco", Icons.Default.Group),
                                 Triple(FilmStudioSection.STORYBOARD, "Board", Icons.Default.AutoAwesomeMotion),
@@ -342,6 +346,9 @@ fun MainScreen(
                         when (activeSection) {
                             FilmStudioSection.STUDIO -> {
                                 CinematicDirectorStudioScreen(viewModel = viewModel)
+                            }
+                            FilmStudioSection.IMAGE_TO_VIDEO -> {
+                                ImageToVideoScreen(viewModel = imageToVideoViewModel)
                             }
                             FilmStudioSection.SCREENPLAY -> {
                                 AiScreenplayWriterScreen(

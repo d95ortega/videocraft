@@ -130,6 +130,20 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(projectId) && isOwner(userId);
       }
 
+      // Server-managed daily quota for image-to-video (read-only by owner; writes via Cloud Functions Admin SDK)
+      match /videoQuota/{dateKey} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(dateKey) && isOwner(userId);
+        allow list: if false;
+        allow create, update, delete: if false;
+      }
+
+      // Server-managed image-to-video generation jobs (read/list by owner; writes via Cloud Functions Admin SDK)
+      match /videoJobs/{jobId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(jobId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+        allow create, update, delete: if false;
+      }
+
       // User-owned AI movies and storyboards
       match /movies/{movieId} {
         allow get: if isSignedIn() && isValidId(userId) && isValidId(movieId) && isOwner(userId);

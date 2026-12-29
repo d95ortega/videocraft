@@ -37,6 +37,7 @@ fun FilmStudioDrawerContent(
 ) {
     val items = listOf(
         DrawerItem(FilmStudioSection.STUDIO, Icons.Default.VideoCameraBack),
+        DrawerItem(FilmStudioSection.IMAGE_TO_VIDEO, Icons.Default.MotionPhotosAuto),
         DrawerItem(FilmStudioSection.SCREENPLAY, Icons.Default.AutoAwesome),
         DrawerItem(FilmStudioSection.CHARACTERS, Icons.Default.Group),
         DrawerItem(FilmStudioSection.STORYBOARD, Icons.Default.AutoAwesomeMotion),

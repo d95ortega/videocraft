@@ -21,12 +21,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.configureAppCheck
 import com.example.data.FirestoreProjectRepository
+import com.example.data.ImageToVideoRepository
 import com.example.ui.MainScreen
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOut
 import com.example.ui.theme.StudioDarkBg
 import com.example.ui.theme.VideoCraftTheme
+import com.example.viewmodel.ImageToVideoViewModel
 import com.example.viewmodel.VideoStudioViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -86,8 +88,29 @@ private fun AppContent() {
                 }
             )
 
+            val imageToVideoViewModel: ImageToVideoViewModel = viewModel(
+                key = "i2v_${user.uid}",
+                factory = viewModelFactory {
+                    initializer {
+                        val app = checkNotNull(this[APPLICATION_KEY]) {
+                            "APPLICATION_KEY missing from CreationExtras"
+                        }
+                        val databaseId = app.getString(R.string.firestore_database_id)
+                        val firestore = FirebaseFirestore.getInstance(databaseId)
+                        ImageToVideoViewModel(
+                            repository = ImageToVideoRepository(
+                                appContext = app.applicationContext,
+                                db = firestore
+                            ),
+                            currentUserId = user.uid
+                        )
+                    }
+                }
+            )
+
             MainScreen(
                 viewModel = studioViewModel,
+                imageToVideoViewModel = imageToVideoViewModel,
                 currentUserDisplayName = user.displayName ?: "Director",
                 currentUserEmail = user.email,
                 onSignOut = {

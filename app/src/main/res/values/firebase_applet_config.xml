@@ -2,4 +2,5 @@
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-videocra-396d6067-acbe-4839-8181-81f6e85c887c</string>
     <string name="recaptcha_site_key" translatable="false">6LeYhB0uAAAAAJHUYltI_FRtsPGGbS8-wmg9mPFk</string>
+    <string name="video_functions_base_url" translatable="false">https://us-east1-gen-lang-client-0890796050.cloudfunctions.net</string>
 </resources>

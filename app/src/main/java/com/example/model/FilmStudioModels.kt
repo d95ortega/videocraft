@@ -4,6 +4,7 @@ import java.util.UUID
 
 enum class FilmStudioSection(val title: String, val category: String) {
     STUDIO("Estudio Cinematográfico", "Producción"),
+    IMAGE_TO_VIDEO("Imagen a Video", "Producción"),
     SCREENPLAY("Guionista IA", "Pre-producción"),
     CHARACTERS("Personajes Consistentes", "Pre-producción"),
     LOCATIONS("Escenarios & Sets", "Pre-producción"),
