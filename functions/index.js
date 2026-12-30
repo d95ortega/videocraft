@@ -347,12 +347,19 @@ exports.checkImageToVideoStatus = onRequest(
 
     try {
       const accessToken = await getAccessToken();
-      const pollUrl = `https://${VERTEX_LOCATION}-aiplatform.googleapis.com/v1/${operationName}`;
+      const modelId = job.model || VEO_MODEL;
+      const pollUrl =
+        `https://${VERTEX_LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}` +
+        `/locations/${VERTEX_LOCATION}/publishers/google/models/${modelId}:fetchPredictOperation`;
       const pollRes = await fetch(pollUrl, {
-        method: "GET",
+        method: "POST",
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
         },
+        body: JSON.stringify({
+          operationName,
+        }),
       });
       const pollText = await pollRes.text();
       if (!pollRes.ok) {
@@ -396,15 +403,15 @@ exports.checkImageToVideoStatus = onRequest(
         return;
       }
 
-      const predictions = op.response?.predictions || [];
-      const firstPrediction = predictions[0] || {};
-      const gcsUri = firstPrediction.videoUri || firstPrediction.gcsUri || null;
+      const videos = op.response?.videos || op.response?.predictions || [];
+      const firstVideo = videos[0] || {};
+      const gcsUri = firstVideo.gcsUri || firstVideo.videoUri || null;
       let downloadUrl = null;
 
       if (gcsUri) {
         downloadUrl = await buildDownloadUrlFromGcsUri(gcsUri);
-      } else if (firstPrediction.bytesBase64Encoded) {
-        const buffer = Buffer.from(firstPrediction.bytesBase64Encoded, "base64");
+      } else if (firstVideo.bytesBase64Encoded) {
+        const buffer = Buffer.from(firstVideo.bytesBase64Encoded, "base64");
         const objectPath = `generated_videos/${uid}/${jobId}/output.mp4`;
         const token = crypto.randomUUID();
         const file = admin.storage().bucket(STORAGE_BUCKET).file(objectPath);
@@ -420,7 +427,32 @@ exports.checkImageToVideoStatus = onRequest(
       }
 
       if (!downloadUrl) {
-        throw new Error("Vertex AI completó la operación pero no devolvió un archivo MP4.");
+        const filteredCount = Number(op.response?.raiMediaFilteredCount || 0);
+        const reasons = Array.isArray(op.response?.raiMediaFilteredReasons)
+          ? op.response.raiMediaFilteredReasons.join("; ")
+          : "";
+        if (filteredCount > 0 || reasons) {
+          const msg = reasons
+            ? `El video fue bloqueado por filtros de seguridad de Vertex AI: ${reasons}`
+            : "El video fue bloqueado por filtros de seguridad de Vertex AI. Intenta con otro prompt o imagen.";
+          await refundDailyQuota(uid, job.dateKey, jobRef);
+          await jobRef.update({
+            status: "FAILED",
+            progress: 0,
+            errorMessage: msg,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          res.status(200).json({
+            jobId,
+            status: "FAILED",
+            progress: 0,
+            errorMessage: msg,
+          });
+          return;
+        }
+        throw new Error(
+          `Vertex AI completó la operación pero no devolvió un archivo MP4 (${JSON.stringify(op.response || {}).slice(0, 260)}).`
+        );
       }
 
       await jobRef.update({
@@ -440,10 +472,12 @@ exports.checkImageToVideoStatus = onRequest(
       });
     } catch (err) {
       logger.error("checkImageToVideoStatus failed", { uid, jobId, error: err?.message });
+      const errMsg = String(err?.message || "No se pudo consultar el estado del video.");
       res.status(502).json({
         jobId,
         status: "PROCESSING",
-        error: String(err?.message || "No se pudo consultar el estado del video."),
+        error: errMsg,
+        errorMessage: errMsg,
       });
     }
   }

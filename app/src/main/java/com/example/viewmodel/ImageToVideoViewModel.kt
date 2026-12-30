@@ -127,15 +127,18 @@ class ImageToVideoViewModel(
     private fun startPollingIfNeeded(jobId: String) {
         if (activePollingJobs[jobId]?.isActive == true) return
         val job = viewModelScope.launch {
+            var consecutiveErrors = 0
             try {
                 while (isActive) {
                     val result = repository.checkJobStatus(jobId)
                     if (result.isSuccess) {
+                        consecutiveErrors = 0
                         val status = result.getOrThrow()
                         when (status.status) {
                             VideoJobStatus.COMPLETED -> {
                                 _uiState.value = _uiState.value.copy(
-                                    statusMessage = "¡Video MP4 listo para descargar!"
+                                    statusMessage = "¡Video MP4 listo para descargar!",
+                                    errorMessage = null
                                 )
                                 break
                             }
@@ -147,8 +150,19 @@ class ImageToVideoViewModel(
                             }
                             VideoJobStatus.QUEUED, VideoJobStatus.PROCESSING -> Unit
                         }
+                    } else {
+                        consecutiveErrors++
+                        val errMsg = result.exceptionOrNull()?.localizedMessage
+                            ?: "No se pudo consultar el estado del video."
+                        _uiState.value = _uiState.value.copy(
+                            errorMessage = errMsg
+                        )
+                        if (consecutiveErrors >= 5) {
+                            break
+                        }
                     }
-                    delay(8_000L)
+                    val delayMs = if (consecutiveErrors == 0) 8_000L else (8_000L * (consecutiveErrors + 1)).coerceAtMost(30_000L)
+                    delay(delayMs)
                 }
             } catch (e: CancellationException) {
                 throw e
