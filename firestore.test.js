@@ -325,5 +325,17 @@ test("videoQuota and videoJobs: owner can read; all client writes and cross-user
   // Cross-user reads denied
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("videoQuota").doc("2026-12-28").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("videoJobs").get());
+
+  // Monthly quota and subscription: owner get allowed; list, writes, and cross-user reads denied
+  const aliceMonthlyRef = aliceDb.collection("users").doc(ALICE_UID).collection("videoMonthlyQuota").doc("2026-12");
+  const aliceSubRef = aliceDb.collection("users").doc(ALICE_UID).collection("subscription").doc("current");
+  await assertFails(aliceMonthlyRef.set({ usedCount: 0, monthlyLimit: 35 }));
+  await assertFails(aliceSubRef.set({ planId: "PRO", monthlyLimit: 35 }));
+  await assertSucceeds(aliceMonthlyRef.get());
+  await assertSucceeds(aliceSubRef.get());
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("videoMonthlyQuota").get());
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("subscription").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("videoMonthlyQuota").doc("2026-12").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("subscription").doc("current").get());
 });
 

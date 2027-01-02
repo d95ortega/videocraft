@@ -2,23 +2,23 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Cinematic Video Studio Theme Colors
-val StudioDarkBg = Color(0xFF0F0E17)
-val StudioSurfaceDark = Color(0xFF191826)
-val StudioSurfaceElevated = Color(0xFF232136)
-val StudioCardBorder = Color(0xFF33304B)
+// Minimalist Dark Cinema Palette (single primary accent: CoralPink)
+val StudioDarkBg = Color(0xFF09090D)
+val StudioSurfaceDark = Color(0xFF121218)
+val StudioSurfaceElevated = Color(0xFF1A1A23)
+val StudioCardBorder = Color(0xFF292935)
 
-// Accent Colors (Coral Red, Electric Violet, Neon Cyan, Warm Amber)
+// Signature Single Accent + Semantic Feedback Tokens
 val CoralPink = Color(0xFFFF3B5C)
-val CoralPinkHover = Color(0xFFFF5E79)
-val ElectricViolet = Color(0xFF7F5AF0)
-val NeonCyan = Color(0xFF00E5FF)
-val BrightAmber = Color(0xFFFFBE0B)
-val MintGreen = Color(0xFF2CB67D)
+val CoralPinkHover = Color(0xFFFF5C77)
+val ElectricViolet = Color(0xFF2A2A36)
+val NeonCyan = Color(0xFFE5E7EB)
+val BrightAmber = Color(0xFFFFC857)
+val MintGreen = Color(0xFF34D399)
 
-val TextPrimaryDark = Color(0xFFFFFFFE)
-val TextSecondaryDark = Color(0xFF94A1B2)
-val TextMutedDark = Color(0xFF67748B)
+val TextPrimaryDark = Color(0xFFF9FAFB)
+val TextSecondaryDark = Color(0xFF9CA3AF)
+val TextMutedDark = Color(0xFF6B7280)
 
 // Light theme alternatives
 val StudioLightBg = Color(0xFFF7F8FC)

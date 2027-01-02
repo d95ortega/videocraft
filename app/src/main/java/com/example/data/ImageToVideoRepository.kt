@@ -12,9 +12,14 @@ import android.util.Base64
 import android.util.Log
 import com.example.R
 import com.example.model.CameraMotionPreset
+import com.example.model.SubscriptionPlan
+import com.example.model.UserSubscription
 import com.example.model.VideoDailyQuota
 import com.example.model.VideoGenerationJob
 import com.example.model.VideoJobStatus
+import com.example.model.VideoMonthlyQuota
+import com.example.model.buildCinematicVideoPrompt
+import com.example.model.humanizeVideoError
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -95,6 +100,12 @@ class ImageToVideoRepository(
         return fmt.format(Date())
     }
 
+    private fun currentUtcMonthKey(): String {
+        val fmt = SimpleDateFormat("yyyy-MM", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("UTC")
+        return fmt.format(Date())
+    }
+
     private suspend fun requireIdToken(): String {
         val user = auth.currentUser
             ?: throw IllegalStateException("Debes iniciar sesión con Google para generar videos.")
@@ -111,19 +122,107 @@ class ImageToVideoRepository(
                 .snapshots()
                 .map { snap ->
                     if (!snap.exists()) {
-                        VideoDailyQuota(usedCount = 0, dailyLimit = 2)
+                        VideoDailyQuota(usedCount = 0, pendingCount = 0, dailyLimit = 2)
                     } else {
                         val used = (snap.get("usedCount") as? Number)?.toInt() ?: 0
+                        val pending = (snap.get("pendingCount") as? Number)?.toInt() ?: 0
                         val limit = (snap.get("dailyLimit") as? Number)?.toInt() ?: 2
-                        VideoDailyQuota(usedCount = used, dailyLimit = limit)
+                        VideoDailyQuota(usedCount = used, pendingCount = pending, dailyLimit = limit)
                     }
                 }
                 .catch { error ->
                     if (error is CancellationException) throw error
                     Log.w(TAG, "observeTodayQuota error: ${error.message}")
-                    emit(VideoDailyQuota(usedCount = 0, dailyLimit = 2))
+                    emit(VideoDailyQuota(usedCount = 0, pendingCount = 0, dailyLimit = 2))
                 }
         )
+    }
+
+    fun observeMonthlyQuota(userId: String): Flow<VideoMonthlyQuota> = flow {
+        val monthKey = currentUtcMonthKey()
+        emitAll(
+            db.collection("users").document(userId)
+                .collection("videoMonthlyQuota").document(monthKey)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) {
+                        VideoMonthlyQuota(usedCount = 0, pendingCount = 0, monthlyLimit = 6)
+                    } else {
+                        val used = (snap.get("usedCount") as? Number)?.toInt() ?: 0
+                        val pending = (snap.get("pendingCount") as? Number)?.toInt() ?: 0
+                        val limit = (snap.get("monthlyLimit") as? Number)?.toInt() ?: 6
+                        VideoMonthlyQuota(usedCount = used, pendingCount = pending, monthlyLimit = limit)
+                    }
+                }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "observeMonthlyQuota error: ${error.message}")
+                    emit(VideoMonthlyQuota(usedCount = 0, pendingCount = 0, monthlyLimit = 6))
+                }
+        )
+    }
+
+    fun observeSubscription(userId: String): Flow<UserSubscription> = flow {
+        emitAll(
+            db.collection("users").document(userId)
+                .collection("subscription").document("current")
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) {
+                        UserSubscription(
+                            plan = SubscriptionPlan.BASIC,
+                            isTestMode = true,
+                            isExplicitlySet = false
+                        )
+                    } else {
+                        val planId = snap.getString("planId")
+                        val billingMode = snap.getString("billingMode") ?: "test"
+                        UserSubscription(
+                            plan = SubscriptionPlan.fromId(planId),
+                            isTestMode = billingMode.equals("test", ignoreCase = true),
+                            isExplicitlySet = true
+                        )
+                    }
+                }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "observeSubscription error: ${error.message}")
+                    emit(UserSubscription(plan = SubscriptionPlan.BASIC, isTestMode = true, isExplicitlySet = false))
+                }
+        )
+    }
+
+    suspend fun activateTestPlan(plan: SubscriptionPlan): Result<SubscriptionPlan> = withContext(Dispatchers.IO) {
+        try {
+            val idToken = requireIdToken()
+            val payload = JSONObject().put("planId", plan.planId)
+            val url = "${functionsBaseUrl()}/activateTestPlan"
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $idToken")
+                .header("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val serverMsg = parseErrorMessage(body, response.code)
+                    if (response.code == 404) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Falta desplegar la función 'activateTestPlan' en la nube para cambiar de plan en modo de prueba.")
+                        )
+                    }
+                    return@withContext Result.failure(IllegalStateException(humanizeVideoError(serverMsg)))
+                }
+                Result.success(plan)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "activateTestPlan failed", e)
+            Result.failure(IllegalStateException(humanizeVideoError(e.localizedMessage)))
+        }
     }
 
     fun observeVideoJobs(userId: String): Flow<List<VideoGenerationJob>> = flow {
@@ -144,6 +243,11 @@ class ImageToVideoRepository(
                             aspectRatio = (data["aspectRatio"] as? String).orEmpty().ifBlank { "16:9" },
                             resolution = (data["resolution"] as? String).orEmpty().ifBlank { "720p" },
                             durationSec = (data["durationSec"] as? Number)?.toInt() ?: 6,
+                            generateAudio = (data["generateAudio"] as? Boolean) ?: false,
+                            characterName = (data["characterName"] as? String).orEmpty(),
+                            dialogue = (data["dialogue"] as? String).orEmpty(),
+                            voiceTone = (data["voiceTone"] as? String).orEmpty(),
+                            ambientSounds = (data["ambientSounds"] as? String).orEmpty(),
                             model = (data["model"] as? String).orEmpty().ifBlank { "veo-3.1-fast-generate-001" },
                             status = VideoJobStatus.fromString(data["status"] as? String),
                             progress = (data["progress"] as? Number)?.toInt() ?: 0,
@@ -165,16 +269,26 @@ class ImageToVideoRepository(
         imageUri: Uri,
         userPrompt: String,
         cameraPreset: CameraMotionPreset,
-        aspectRatio: String
+        aspectRatio: String,
+        generateAudio: Boolean = true,
+        characterName: String = "",
+        dialogue: String = "",
+        voiceTone: String = "",
+        ambientSounds: String = ""
     ): Result<StartVideoResponse> = withContext(Dispatchers.IO) {
         try {
             val idToken = requireIdToken()
             val encodedImage = encodeResizedJpegBase64(imageUri)
-            val fullPrompt = buildString {
-                append(userPrompt.trim().ifBlank { "Animate this scene smoothly with natural cinematic motion" })
-                append(". ")
-                append(cameraPreset.promptModifier)
-            }.take(1000)
+            val cleanDialogue = dialogue.trim().trim('"', '“', '”').trim()
+            val fullPrompt = buildCinematicVideoPrompt(
+                userPrompt = userPrompt,
+                cameraPreset = cameraPreset,
+                generateAudio = generateAudio,
+                characterName = characterName,
+                dialogue = cleanDialogue,
+                voiceTone = voiceTone,
+                ambientSounds = ambientSounds
+            )
 
             val payload = JSONObject().apply {
                 put("prompt", fullPrompt)
@@ -182,6 +296,13 @@ class ImageToVideoRepository(
                 put("aspectRatio", aspectRatio)
                 put("mimeType", "image/jpeg")
                 put("imageBase64", encodedImage)
+                put("generateAudio", generateAudio)
+                if (generateAudio) {
+                    put("characterName", characterName.trim())
+                    put("dialogue", cleanDialogue)
+                    put("voiceTone", voiceTone.trim())
+                    put("ambientSounds", ambientSounds.trim())
+                }
             }
 
             val url = "${functionsBaseUrl()}/startImageToVideo"

@@ -3,19 +3,20 @@ package com.example.model
 import java.util.UUID
 
 enum class FilmStudioSection(val title: String, val category: String) {
-    STUDIO("Estudio Cinematográfico", "Producción"),
-    IMAGE_TO_VIDEO("Imagen a Video", "Producción"),
-    SCREENPLAY("Guionista IA", "Pre-producción"),
-    CHARACTERS("Personajes Consistentes", "Pre-producción"),
-    LOCATIONS("Escenarios & Sets", "Pre-producción"),
-    STORYBOARD("Storyboard Visual", "Producción"),
-    THEATER("Monitor de Cine", "Visualización"),
-    AUDIO_POST("Audio & Banda Sonora", "Post-producción"),
-    TIMELINE_EDITOR("Editor & Montaje", "Post-producción"),
-    PROJECTS("Mis Proyectos", "Biblioteca"),
-    CREDITS("Créditos & Planes", "Cuenta"),
-    SETTINGS("Configuración & API", "Sistema"),
-    PC_MODE("Modo PC & Web", "Sistema")
+    IMAGE_TO_VIDEO("Crear", "Principal"),
+    MY_VIDEOS("Mis videos", "Principal"),
+    CREDITS("Planes", "Principal"),
+    STUDIO("Estudio Cinematográfico", "Avanzado"),
+    SCREENPLAY("Guionista IA", "Avanzado"),
+    CHARACTERS("Personajes Consistentes", "Avanzado"),
+    LOCATIONS("Escenarios & Sets", "Avanzado"),
+    STORYBOARD("Storyboard Visual", "Avanzado"),
+    THEATER("Monitor de Cine", "Avanzado"),
+    AUDIO_POST("Audio & Banda Sonora", "Avanzado"),
+    TIMELINE_EDITOR("Editor & Montaje", "Avanzado"),
+    PROJECTS("Mis Proyectos", "Avanzado"),
+    SETTINGS("Configuración & API", "Avanzado"),
+    PC_MODE("Modo PC & Web", "Avanzado")
 }
 
 data class CharacterProfile(

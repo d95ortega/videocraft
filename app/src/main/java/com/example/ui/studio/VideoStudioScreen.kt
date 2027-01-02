@@ -45,75 +45,78 @@ fun VideoStudioScreen(
     var showAiScriptDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .testTag("video_studio_screen"),
-        containerColor = StudioDarkBg,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { showRenameDialog = true }
-                    ) {
-                        Text(
-                            text = project.title,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Renombrar",
-                            tint = TextSecondaryDark,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                },
-                actions = {
-                    // AI Script Generator Button
-                    IconButton(
-                        onClick = { showAiScriptDialog = true },
-                        modifier = Modifier.testTag("ai_script_top_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "Guión IA",
-                            tint = BrightAmber
-                        )
-                    }
-
-                    // Export Video Button
-                    Button(
-                        onClick = {
-                            viewModel.pause()
-                            showExportDialog = true
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = CoralPink),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .testTag("export_video_top_button")
-                    ) {
-                        Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Exportar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = StudioSurfaceDark
+            .background(StudioDarkBg)
+            .testTag("video_studio_screen")
+    ) {
+        // Single compact inline project toolbar (no repeated TopAppBar)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .clickable { showRenameDialog = true }
+            ) {
+                Text(
+                    text = project.title,
+                    color = TextPrimaryDark,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
-            )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Renombrar",
+                    tint = TextSecondaryDark,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { showAiScriptDialog = true },
+                    modifier = Modifier.testTag("ai_script_top_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = "Guión IA",
+                        tint = BrightAmber
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        viewModel.pause()
+                        showExportDialog = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("export_video_top_button")
+                ) {
+                    Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Exportar", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+            }
         }
-    ) { innerPadding ->
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
             // Interactive Video Canvas Player

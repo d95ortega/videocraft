@@ -515,7 +515,11 @@ private fun PanelDeDireccionCard(
                     color = CoralPink,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
 
                 Button(
@@ -533,19 +537,22 @@ private fun PanelDeDireccionCard(
                         }
                     },
                     enabled = !isEnhancing,
-                    colors = ButtonDefaults.buttonColors(containerColor = BrightAmber.copy(alpha = 0.2f)),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    border = BorderStroke(1.dp, BrightAmber)
+                    colors = ButtonDefaults.buttonColors(containerColor = BrightAmber.copy(alpha = 0.16f)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    border = BorderStroke(1.dp, BrightAmber),
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     if (isEnhancing) {
-                        CircularProgressIndicator(modifier = Modifier.size(12.dp), color = BrightAmber, strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Optimizando...", color = BrightAmber, fontSize = 11.sp)
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), color = BrightAmber, strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Optimizando…", color = BrightAmber, fontSize = 11.sp, maxLines = 1, softWrap = false)
                     } else {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrightAmber, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Mejorar con IA", color = BrightAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrightAmber, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Mejorar IA", color = BrightAmber, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -656,52 +663,53 @@ private fun PanelDeDireccionCard(
             // Primary Action: Generar Película Completa
             Button(
                 onClick = onGenerateFullMovie,
-                colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
-                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("generate_full_movie_button")
             ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BrightAmber, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("🎬 Generar Película Completa con IA", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Generar Película con IA", fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Secondary Actions: Generar Plano Individual o Cargar de Galería
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = onGenerateScene,
-                    colors = ButtonDefaults.buttonColors(containerColor = CoralPink),
-                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioSurfaceDark),
+                    border = BorderStroke(1.dp, StudioCardBorder),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .weight(1.1f)
-                        .height(46.dp)
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("generate_scene_button")
                 ) {
-                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Imagen Toma IA", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Imagen IA", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
 
                 OutlinedButton(
                     onClick = onPickMedia,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, NeonCyan),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonCyan),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, StudioCardBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
                     modifier = Modifier
-                        .weight(0.9f)
-                        .height(46.dp)
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("pick_device_media_button")
                 ) {
-                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Foto/Video Cel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Subir archivo", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
 

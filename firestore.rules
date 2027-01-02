@@ -137,6 +137,20 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
 
+      // Server-managed monthly quota for image-to-video plans (read-only by owner; writes via Cloud Functions Admin SDK)
+      match /videoMonthlyQuota/{monthKey} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(monthKey) && isOwner(userId);
+        allow list: if false;
+        allow create, update, delete: if false;
+      }
+
+      // Server-managed subscription plan state (read-only by owner; writes via Cloud Functions Admin SDK)
+      match /subscription/{subId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(subId) && isOwner(userId);
+        allow list: if false;
+        allow create, update, delete: if false;
+      }
+
       // Server-managed image-to-video generation jobs (read/list by owner; writes via Cloud Functions Admin SDK)
       match /videoJobs/{jobId} {
         allow get: if isSignedIn() && isValidId(userId) && isValidId(jobId) && isOwner(userId);
